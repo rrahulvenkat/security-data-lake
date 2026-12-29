@@ -1,0 +1,176 @@
+"""Runs logs from every source through the producer, the worker, the Parquet sink and the hunts, with Redis in memory."""
+from __future__ import annotations
+
+import itertools
+import json
+import runpy
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, Mock
+
+import fakeredis
+import pyarrow.parquet as pq
+import pytest
+import redis
+from detection_engine.windows import event_xml
+
+from security_lake import consumer, producer
+from security_lake.config import ALERT_STREAM, CONSUMER_GROUP, DLQ_STREAM, RAW_LOG_STREAM
+from security_lake.hunt import ThreatHunter
+
+ROOT = Path(__file__).parents[1]
+YEAR = datetime.now(timezone.utc).year  # syslog lines have no year, so the engine assumes this one
+NOON = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
+
+def cloudtrail(**fields) -> str:
+    return json.dumps({
+        "eventTime": "2026-11-27T11:00:00Z", "eventSource": "cloudtrail.amazonaws.com", "eventName": "StopLogging",
+        "sourceIPAddress": "203.0.113.5", "userIdentity": {"userName": "mallory"}, **fields,
+    })
+
+LINES = [
+    *(f"Nov 27 10:15:{s:02d} web01 sshd[811]: Failed password for root from 198.51.100.7 port 4022 ssh2" for s in range(5)),
+    '203.0.113.9 - - [27/Nov/2026:10:20:00 +0000] "GET /static/../../etc/passwd HTTP/1.1" 404 0 "-" "Mozilla/5.0"',
+    cloudtrail(),
+    event_xml(4688, NOON, {
+        "SubjectUserName": "ann", "NewProcessName": r"C:\Windows\System32\whoami.exe",
+        "CommandLine": "whoami /priv", "ParentProcessName": r"C:\Windows\System32\cmd.exe",
+    }),
+    "not a log line",
+]
+
+class InMemoryRedis(fakeredis.FakeRedis):
+    """Stops the worker the way Ctrl+C does, once it has read every new message."""
+
+    def xreadgroup(self, **kwargs) -> list:
+        response = super().xreadgroup(**{**kwargs, "block": None})
+        if not response and kwargs["streams"][RAW_LOG_STREAM] == ">":
+            raise KeyboardInterrupt
+        return response
+
+@pytest.fixture
+def client(monkeypatch) -> redis.Redis:
+    """A connection to the Redis that the producer and the worker use."""
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: InMemoryRedis(server=server, **options))
+    return redis.Redis.from_url("", decode_responses=True)
+
+@pytest.fixture
+def run(client, tmp_path, monkeypatch):
+    """Sends log lines to Redis, runs the worker until it has read them all, and returns a hunter for its lake."""
+    monkeypatch.setattr(consumer, "LAKE_EVENTS_DIR", tmp_path / "events")
+    monkeypatch.setattr(consumer, "SIGMA_RULES_DIR", ROOT / "rules" / "sigma")
+
+    def run(lines: Sequence[str] = ()) -> ThreatHunter:
+        log = tmp_path / "events.log"
+        log.write_text("\n\n".join(lines), encoding="utf-8")
+        assert producer.stream_file_to_redis(log) == len(lines)
+        consumer.run_worker()
+        return ThreatHunter(f"{tmp_path}/events/**/*.parquet")
+    return run
+
+def entries(client: redis.Redis, stream: str) -> list[dict[str, str]]:
+    return [fields for _, fields in client.xrange(stream)]
+
+def unfinished(client: redis.Redis) -> int:
+    """The number of messages the worker has read but not acknowledged."""
+    return client.xpending(RAW_LOG_STREAM, CONSUMER_GROUP)["pending"]
+
+def test_alerts_and_dead_letters(client, run):
+    run(LINES)
+    alerts = {alert["rule"]: alert for alert in entries(client, ALERT_STREAM)}
+    assert set(alerts) == {
+        "brute-force", "web-attack", "cloud-sensitive-action", "sigma:proc_creation_win_whoami_priv_discovery",
+    }
+    assert alerts["brute-force"]["severity"] == "HIGH"
+    assert json.loads(alerts["brute-force"]["techniques"]) == ["T1110"]
+    assert [letter["raw_line"] for letter in entries(client, DLQ_STREAM)] == ["not a log line"]
+    assert unfinished(client) == 0
+
+def test_lake_layout(run):
+    hunter = run(LINES)
+    rows = hunter.run_sql("SELECT source, CAST(date AS VARCHAR) AS date, COUNT(*) AS n FROM security_events GROUP BY ALL ORDER BY source")
+    assert rows.values.tolist() == [
+        ["cloudtrail", "2026-11-27", 1], ["sshd", f"{YEAR}-11-27", 5], ["web", "2026-11-27", 1], ["windows", "2026-11-27", 1],
+    ]
+    process = hunter.run_kql('SecurityEvents | where source == "windows" | project process, parent, command_line')
+    assert process.values.tolist() == [[r"C:\Windows\System32\whoami.exe", r"C:\Windows\System32\cmd.exe", "whoami /priv"]]
+
+@pytest.mark.parametrize("lines", [LINES, LINES[:5]], ids=["all sources", "ssh only"])
+def test_hunt_report(run, tmp_path, lines):
+    run(lines).generate_hunt_report(ROOT / "hunts", tmp_path / "report.md")
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert report.count("## Hunt:") == 3
+    assert ("mallory" in report) == (lines is LINES)
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules")
+def test_hunting_an_empty_lake(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="No events in"):
+        runpy.run_module("security_lake.hunt", run_name="__main__")
+
+def test_odd_values_do_not_block_the_batch(client, run):
+    odd_alert = cloudtrail(userIdentity={"userName": "\ud800"})
+    hunter = run([odd_alert, *(cloudtrail(eventName="ListBuckets", userIdentity={"userName": name}) for name in (123, "eve"))])
+    assert not entries(client, DLQ_STREAM)
+    assert [alert["rule"] for alert in entries(client, ALERT_STREAM)] == ["cloud-sensitive-action"]
+    assert sorted(hunter.run_sql('SELECT "user" FROM security_events')["user"]) == ["123", "?", "eve"]
+
+@pytest.fixture
+def crash(run, monkeypatch):
+    """Runs the worker over some log lines until the given call of a method fails."""
+    def crash(lines: list[str], owner: object, method: str, call: int = 1) -> None:
+        original, calls = getattr(owner, method), itertools.count(1)
+
+        def fail_once(*args, **kwargs):
+            if next(calls) == call:
+                raise OSError("crash")
+            return original(*args, **kwargs)
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="crash"):
+            patch.setattr(owner, method, fail_once)
+            run(lines)
+    return crash
+
+@pytest.mark.parametrize(("owner", "method", "call"), [(pq, "write_table", 4), (Path, "replace", 3), (InMemoryRedis, "xack", 1)],
+                         ids=["while writing the last file", "while renaming the files", "before acknowledging"])
+def test_restart_after_a_crash(client, run, crash, tmp_path, owner, method, call):
+    crash(LINES, owner, method, call)
+    assert unfinished(client) == len(LINES)
+    for file in tmp_path.rglob("*.parquet"):
+        pq.read_table(file)  # A half-written file would break every hunt
+
+    hunter = run(["not a log line either"])
+    assert unfinished(client) == 0
+    assert hunter.run_sql("SELECT source, COUNT(*) AS n FROM security_events GROUP BY ALL ORDER BY source").values.tolist() == [
+        ["cloudtrail", 1], ["sshd", 5], ["web", 1], ["windows", 1],
+    ]
+    assert not list(tmp_path.rglob("*.tmp"))
+    assert "not a log line either" in [letter["raw_line"] for letter in entries(client, DLQ_STREAM)]
+
+def test_slow_restart_after_a_crash(run, crash, monkeypatch):
+    """The batch must be written again as a whole. In two parts, the second would not replace its first copy."""
+    lines = LINES[:1] * 100 + [cloudtrail()]  # The worker reads 100 messages at a time
+    crash(lines, InMemoryRedis, "xack")
+    monkeypatch.setattr(consumer, "FLUSH_INTERVAL_SEC", 0)
+    assert len(run().run_sql("SELECT * FROM security_events")) == len(lines)
+
+def test_restart_after_redis_dropped_unfinished_messages(client, run, crash):
+    crash(LINES[:5], InMemoryRedis, "xack")  # All 5 events are on disk, but none is acknowledged
+    client.xtrim(RAW_LOG_STREAM, maxlen=2, approximate=False)
+    hunter = run()
+    assert unfinished(client) == 0
+    assert len(entries(client, DLQ_STREAM)) == 3
+    assert set(hunter.run_sql("SELECT raw FROM security_events")["raw"]) == set(LINES[:5])
+
+def test_evtx_file(client, run, monkeypatch, capsys):
+    """python-evtx writes an event over several lines. It must arrive as one, and a damaged event must not stop the file."""
+    script = event_xml(4688, NOON, {"NewProcessName": r"C:\cmd.exe", "CommandLine": "echo one\necho two"})
+    damaged = Mock(xml=Mock(side_effect=KeyError(0)))
+    evtx = MagicMock()
+    evtx.return_value.__enter__.return_value.records.return_value = [damaged, Mock(xml=lambda: script.replace("><", ">\n<"))]
+    monkeypatch.setattr(producer, "Evtx", evtx)
+    assert producer.stream_file_to_redis(Path("Security.EVTX")) == 1
+    assert "Skipped 1 damaged" in capsys.readouterr().out
+    assert run().run_sql("SELECT command_line FROM security_events").values.tolist() == [["echo one\necho two"]]

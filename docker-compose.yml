@@ -3,11 +3,12 @@ services:
     image: redis/redis-stack:latest
     container_name: security-lake-redis
     ports:
-      - "6379:6379"   # Redis Streams broker
-      - "8001:8001"   # RedisInsight visual dashboard
+      - "127.0.0.1:6379:6379"   # Redis Streams broker, for this computer only: it has no password
+      - "127.0.0.1:8001:8001"   # RedisInsight visual dashboard
     volumes:
       - redis_data:/data
-    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      REDIS_ARGS: "--appendonly yes"   # Not "command:", which would replace the image's own start script
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

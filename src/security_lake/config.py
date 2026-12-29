@@ -6,10 +6,11 @@ ALERT_STREAM = "security:alerts"
 DLQ_STREAM = "security:dlq"
 
 CONSUMER_GROUP = "detection_lake_workers"
-CONSUMER_NAME = "worker-1"
+CONSUMER_NAME = "worker-1"  # Unique per running worker: it resumes unfinished messages by this name
 
 LAKE_EVENTS_DIR = Path("data_lake/events")
 LAKE_ALERTS_DIR = Path("data_lake/alerts")
+SIGMA_RULES_DIR = Path("rules/sigma")
 
 BATCH_SIZE = 500          # Flush to Parquet every 500 events
 FLUSH_INTERVAL_SEC = 5.0  # Or every 5 seconds

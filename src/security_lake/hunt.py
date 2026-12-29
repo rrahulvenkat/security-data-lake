@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 import duckdb
+from security_lake.config import LAKE_EVENTS_DIR
 from security_lake.kql import kql_to_sql
 
 class ThreatHunter:
@@ -45,5 +47,8 @@ class ThreatHunter:
         print(f"[REPORT] Saved threat-hunting findings to {output_md}")
 
 if __name__ == "__main__":
+    if not any(LAKE_EVENTS_DIR.rglob("*.parquet")):
+        sys.exit(f"No events in {LAKE_EVENTS_DIR.resolve()} yet.\n"
+                 "Start Redis and the worker, then stream some logs: steps 1, 3 and 4 in README.md.")
     hunter = ThreatHunter()
     hunter.generate_hunt_report(Path("hunts"), Path("results/HUNT_REPORT.md"))
