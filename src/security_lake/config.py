@@ -1,0 +1,15 @@
+from pathlib import Path
+
+REDIS_URL = "redis://localhost:6379/0"
+RAW_LOG_STREAM = "security:raw_logs"
+ALERT_STREAM = "security:alerts"
+DLQ_STREAM = "security:dlq"
+
+CONSUMER_GROUP = "detection_lake_workers"
+CONSUMER_NAME = "worker-1"
+
+LAKE_EVENTS_DIR = Path("data_lake/events")
+LAKE_ALERTS_DIR = Path("data_lake/alerts")
+
+BATCH_SIZE = 500          # Flush to Parquet every 500 events
+FLUSH_INTERVAL_SEC = 5.0  # Or every 5 seconds

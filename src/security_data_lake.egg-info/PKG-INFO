@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: security-data-lake
+Version: 0.1.0
+Summary: Streaming security telemetry pipeline with Redis Streams, Parquet Lakehouse, and DuckDB SQL/KQL Threat Hunting
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: redis>=5.0.0
+Requires-Dist: pyarrow>=15.0.0
+Requires-Dist: duckdb>=1.0.0
+Requires-Dist: log-detection-engine[sigma] @ git+https://github.com
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"

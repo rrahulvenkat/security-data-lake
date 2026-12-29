@@ -1,0 +1,19 @@
+-- Hypothesis: Attackers use Living-off-the-Land binaries (LOLBins) or unusual
+-- parent-child execution chains (e.g., Office/WMI spawning shells) that occur
+-- far less frequently than normal administrative activity.
+-- MITRE ATT&CK: T1059 (Command and Scripting Interpreter), T1218 (System Binary Proxy Execution)
+SELECT
+COALESCE(parent, '') AS parent_process,
+process AS child_process,
+COUNT() AS execution_count,
+COUNT(DISTINCT host) AS affected_hosts,
+MIN(timestamp) AS first_seen,
+MAX(timestamp) AS last_seen,
+ANY_VALUE(command_line) AS sample_command_line
+FROM security_events
+WHERE source = 'windows'
+AND process IS NOT NULL
+GROUP BY 1, 2
+HAVING COUNT() <= 3
+ORDER BY execution_count ASC, parent_process ASC
+LIMIT 20;
