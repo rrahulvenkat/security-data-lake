@@ -17,6 +17,15 @@ EVENT_SCHEMA = pa.schema([(name, pa.string()) for name in (
     "timestamp", "source", "action", "outcome", "host", "user", "src_ip", *DETAIL_COLUMNS, "detail", "raw",
 )])
 
+# compact.py merges a folder's files into this one, which lists the names of the files it replaced
+MERGED_NAME = "merged.parquet"
+BATCHES_KEY = b"security_lake.batches"
+
+def merged_batches(folder: Path) -> set[str]:
+    """The names of the files that were merged in this folder."""
+    merged = folder / MERGED_NAME
+    return set(json.loads((pq.read_schema(merged).metadata or {})[BATCHES_KEY])) if merged.exists() else set()
+
 def to_row(event: LogEvent) -> Dict[str, Any]:
     """Flattens an engine event: the fields the hunts need become columns, the rest stays in detail as JSON."""
     row = event.to_dict()
@@ -69,6 +78,8 @@ class ParquetLakeSink:
             part_dir = self.base_dir / f"source={src}" / f"date={date_part}"
             part_dir.mkdir(parents=True, exist_ok=True)
             out_file = part_dir / f"part-{batch_id}.parquet"
+            if out_file.name in merged_batches(part_dir):  # Written before a crash, and merged since
+                continue
 
             table = pa.Table.from_pylist(rows, schema=EVENT_SCHEMA)
             tmp_file = out_file.with_suffix(".tmp")

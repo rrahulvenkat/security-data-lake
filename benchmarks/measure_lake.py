@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import statistics
 import tempfile
 import time
@@ -21,8 +22,10 @@ from pathlib import Path
 
 import duckdb
 
+from security_lake.compact import compact
 from security_lake.config import BATCH_SIZE
 from security_lake.consumer import detect
+from security_lake.other_events import ACTION
 from security_lake.producer import read_lines
 from security_lake.sink import EVENT_SCHEMA, ParquetLakeSink, to_row
 
@@ -59,6 +62,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--runs", type=int, default=30, help="timed runs of the hunt per format (default: 30)")
+    parser.add_argument("--one-day", action="store_true",
+                        help="give every event the same date, like the logs of one busy day (their real dates are lost)")
     args = parser.parse_args()
 
     logs = find_logs(args.paths)
@@ -80,10 +85,11 @@ def main() -> None:
                 except Exception:
                     unreadable += 1
                     continue
-                if event is not None:
-                    events.append(event)
+                if args.one_day:
+                    event.time = event.time.replace(year=2026, month=1, day=1)
+                events.append(event)
     if not events:
-        parser.error("the detection engine uses none of these events")
+        parser.error("none of these events could be read")
 
     with tempfile.TemporaryDirectory() as tmp:
         jsonl = Path(tmp) / "events.jsonl"
@@ -100,7 +106,11 @@ def main() -> None:
                 sink.flush(batch_id=str(start))
         files = list(lake.rglob("*.parquet"))
 
-        # The same rows with one file per source, to show what the many small files cost
+        compacted = Path(tmp) / "compacted"
+        shutil.copytree(lake, compacted)
+        compact(compacted)
+
+        # The same rows with one file per source, to show what files per day cost
         merged = Path(tmp) / "merged"
         con = duckdb.connect()
         con.execute(f"COPY (SELECT * FROM read_parquet('{lake}/**/*.parquet', hive_partitioning=true)) "
@@ -110,11 +120,13 @@ def main() -> None:
         formats = {
             "JSONL": (f"read_json('{jsonl}', format='newline_delimited', columns={{{columns}}})", [jsonl]),
             "Parquet lake": (f"read_parquet('{lake}/**/*.parquet', union_by_name=true, hive_partitioning=true)", files),
-            "Parquet, merged": (f"read_parquet('{merged}/**/*.parquet', hive_partitioning=true)", list(merged.rglob("*.parquet"))),
+            "Parquet lake, compacted": (f"read_parquet('{compacted}/**/*.parquet', union_by_name=true, hive_partitioning=true)",
+                                        list(compacted.rglob("*.parquet"))),
+            "Parquet, one file per source": (f"read_parquet('{merged}/**/*.parquet', hive_partitioning=true)", list(merged.rglob("*.parquet"))),
         }
-        print(f"{read:,} events read from {len(logs)} files; {len(events):,} used by the engine "
+        print(f"{read:,} events read from {len(logs)} files; {len(events):,} stored "
               f"({', '.join(f'{n:,} {source}' for source, n in Counter(e.source for e in events).most_common())}); "
-              f"{unreadable:,} unreadable\n")
+              f"{unreadable:,} unreadable; {sum(e.action != ACTION for e in events):,} used by the detection engine\n")
         print(f"| Format | Files | Size (KB) | Process-stacking hunt, median of {args.runs} (ms) |\n| --- | ---: | ---: | ---: |")
         hunt = STACKING_HUNT.read_text(encoding="utf-8")
         for name, (table, paths) in formats.items():

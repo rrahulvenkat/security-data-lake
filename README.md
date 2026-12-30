@@ -48,7 +48,10 @@ python -m security_lake.consumer
 # 4. Stream logs into Redis: text, JSONL or Windows .evtx (in a second terminal)
 python -m security_lake.producer path/to/logs.jsonl
 
-# 5. Run SQL & KQL threat hunts and generate Markdown report
+# 5. Optional: merge the worker's small files, for faster hunts (the worker can keep running)
+python -m security_lake.compact
+
+# 6. Run SQL & KQL threat hunts and generate Markdown report
 python -m security_lake.hunt
 ```
 
@@ -63,15 +66,24 @@ Detailed design rationale, trade-offs, and query references live in [`notes/`](n
 
 ## Benchmarks
 
-Measured on the [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (278 files) and [Loghub OpenSSH](https://github.com/logpai/loghub/tree/master/OpenSSH) logs. Of their 39,364 events, `log-detection-engine` uses 2,202, and only those reach the lake. Every row below holds the same 2,202 events.
+Measured on the [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (278 files) and [Loghub OpenSSH](https://github.com/logpai/loghub/tree/master/OpenSSH) logs: 39,364 events, all of them stored. The detection engine's rules use 2,202 of them. The rest are kept for hunting, with `action = 'other'`. Every row below holds the same events.
 
-| Format                              | Files | Size     | Process-Stacking Hunt (median of 30) |
-| ----------------------------------- | ----: | -------: | -----------------------------------: |
-| JSONL                               |     1 | 5,169 KB |                               7.8 ms |
-| Parquet lake, as the worker writes it |   128 | 2,355 KB |                              29.5 ms |
-| Same rows, one Parquet file per source |     2 |   682 KB |                               3.7 ms |
+| Format                                 | Files | Size      | Process-Stacking Hunt (median of 30) |
+| -------------------------------------- | ----: | --------: | -----------------------------------: |
+| JSONL                                  |     1 | 68,062 KB |                              23.0 ms |
+| Parquet lake, as the worker writes it  |   355 |  9,670 KB |                              98.8 ms |
+| Parquet lake, after `compact`          |   212 |  8,137 KB |                              68.6 ms |
+| Same rows, one Parquet file per source |     2 |  5,720 KB |                               6.1 ms |
 
-The lake is 54% smaller than JSONL, but the hunt is slower on it: these samples span many dates, so the lake is 128 small files, and opening them costs more than reading them. Merged into one file per source, the same rows are 87% smaller than JSONL and the hunt runs about twice as fast. The worker doesn't merge files yet.
+The lake is 86% smaller than JSONL, but the hunt is slower on it, because opening many small files costs more than reading them. Merging helps only a little here: these samples come from 212 different days and sources, and `compact` keeps one file for each.
+
+A real lake has many files per day instead. With all events given the same date (`--one-day`), merging makes the hunt almost four times as fast:
+
+| Format, all events on one day         | Files | Size      | Process-Stacking Hunt (median of 30) |
+| ------------------------------------- | ----: | --------: | -----------------------------------: |
+| JSONL                                 |     1 | 68,062 KB |                              25.4 ms |
+| Parquet lake, as the worker writes it |    79 |  6,584 KB |                              22.9 ms |
+| Parquet lake, after `compact`         |     2 |  5,924 KB |                               6.1 ms |
 
 ```bash
 python benchmarks/measure_lake.py path/to/evtx-samples path/to/OpenSSH_2k.log

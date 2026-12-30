@@ -5,6 +5,10 @@
 - **Detection Engineering (Automated Magnets):** Systematic engineering of version-controlled rules (Sigma, Python) tested in CI/CD to catch known and behavioral threats in real time with near-zero false positives.
 - **Threat Hunting (Proactive Needle Search):** Hypothesis-driven exploration across historical data lakes—starting with zero alerts—to uncover stealthy attackers who bypassed real-time rules. Once confirmed, a hunt becomes a new automated rule.
 
+## What the Lake Holds
+
+Every readable event is stored, not only those the detection rules use: a hunt often needs exactly what no rule looked at. Events the engine doesn't use have `action = 'other'` and no rule runs on them. Their basic fields are columns, and all their Windows fields are in `detail`, for example `detail->>'$.fields.TargetFilename'`.
+
 ## Three Core Hunting Techniques
 
 1. **Least-Frequency Stacking (`GROUP BY` + `HAVING COUNT(*) <= 3`):** Surfaces rare parent-child process executions (e.g., `wmiprvse.exe` -> `powershell.exe`) hidden beneath thousands of normal browser/OS launches.

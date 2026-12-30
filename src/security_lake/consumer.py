@@ -21,6 +21,7 @@ from security_lake.config import (
     REDIS_URL,
     SIGMA_RULES_DIR,
 )
+from security_lake.other_events import other_event
 from security_lake.sink import ParquetLakeSink
 
 def ensure_consumer_group(client: redis.Redis) -> None:
@@ -34,11 +35,13 @@ def build_rules() -> list[Rule]:
     """The engine's Python rules, plus the Sigma rules in SIGMA_RULES_DIR."""
     return rules_with_web() + windows_rules() + load_rules([SIGMA_RULES_DIR])
 
-def detect(raw_line: str, rules: list[Rule]) -> tuple[LogEvent | None, list[Alert]]:
+def detect(raw_line: str, rules: list[Rule]) -> tuple[LogEvent, list[Alert]]:
     """Parses one log line and runs every rule on it. Raises an error if the line can't be read."""
-    event = detect_parser([raw_line]).parse_line(raw_line)
-    if event is None:  # A valid line, but not one the engine uses
-        return None, []
+    parser = detect_parser([raw_line])
+    event = parser.parse_line(raw_line)
+    if event is None:  # A valid line, but not one the engine uses: only for the lake
+        event = other_event(raw_line, parser)
+        rules = []
     event.raw = raw_line
 
     # Not DetectionEngine.run(): it ends with finish(), which would close the day after every event
@@ -105,8 +108,7 @@ def run_worker() -> None:
                     continue
                 try:
                     event, alerts = detect(fields["raw_line"], rules)
-                    if event is not None:
-                        sink.add(event)
+                    sink.add(event)
                     publish(client, alerts)
                 except Exception as exc:
                     # Route unparseable messages to Dead-Letter Queue instead of crashing

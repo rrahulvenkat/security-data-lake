@@ -12,7 +12,7 @@ MAX(timestamp) AS last_seen,
 ANY_VALUE(command_line) AS sample_command_line
 FROM security_events
 WHERE source = 'windows'
-AND process IS NOT NULL
+AND action = 'process_created'
 GROUP BY 1, 2
 HAVING COUNT() <= 3
 ORDER BY execution_count ASC, parent_process ASC

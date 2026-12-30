@@ -13,5 +13,13 @@
 ## Why This Matters for Security Telemetry
 
 1. **Column Pruning:** A query selecting `parent`, `process`, and `command_line` reads only those three columns from disk.
-2. **Dictionary & Run-Length Compression:** Strings like `"svchost.exe"` or `"windows"` repeat thousands of times back-to-back, so they compress well. In the README benchmark, the lake is 54% smaller than JSONL, and 87% smaller once its small files are merged.
+2. **Dictionary & Run-Length Compression:** Strings like `"svchost.exe"` or `"windows"` repeat thousands of times back-to-back, so they compress well. In the README benchmark, the lake is 86% smaller than JSONL.
 3. **Hive Partitioning (`source=windows/date=2026-12-29/`):** Organizing Parquet files into folder partitions allows DuckDB (`hive_partitioning=True`) to skip entire directories when filtering by `WHERE source = 'windows' AND date = '2026-12-29'`.
+
+## Merging Small Files
+
+The worker writes a file every few seconds, so a busy day ends up as thousands of small ones, and each has to be opened by every hunt. `python -m security_lake.compact` merges them into one `merged.parquet` per source and day.
+
+- **No lost events:** the merged file is complete and on disk before the small ones are deleted. After a crash in between, hunts can count some events twice until the command is run again.
+- **No duplicates from a restarted worker:** the merged file lists the files it replaced. A worker that repeats its last batch after a crash skips the ones on that list.
+- **Not during a hunt:** a hunt could count events twice, or fail on a file that was just deleted.

@@ -174,3 +174,25 @@ def test_evtx_file(client, run, monkeypatch, capsys):
     assert producer.stream_file_to_redis(Path("Security.EVTX")) == 1
     assert "Skipped 1 damaged" in capsys.readouterr().out
     assert run().run_sql("SELECT command_line FROM security_events").values.tolist() == [["echo one\necho two"]]
+
+def test_events_the_engine_does_not_use(client, run):
+    """They reach the lake with their basic fields, and raise no alerts."""
+    def connection(minute: int) -> str:
+        return event_xml(3, NOON.replace(minute=minute), {
+            "User": r"CORP\ann", "Image": r"C:\evil.exe", "SourceIp": "10.0.0.5", "DestinationIp": "203.0.113.66",
+        })
+
+    hunter = run([
+        *map(connection, range(6)),
+        "Nov 27 10:15:00 web01 sshd[811]: Invalid user bob from 198.51.100.7",
+        "Nov 27 10:15:00 web01 ../../../cron[9]: job started",
+    ])
+    assert not entries(client, ALERT_STREAM) and not entries(client, DLQ_STREAM)
+    rows = hunter.run_sql('SELECT DISTINCT source, action, "user", process, dest_ip FROM security_events WHERE source = \'windows\'')
+    assert rows.values.tolist() == [["windows", "other", "ann", r"C:\evil.exe", "203.0.113.66"]]
+    messages = hunter.run_sql("SELECT source, detail->>'message' FROM security_events WHERE source <> 'windows' ORDER BY source")
+    assert messages.values.tolist() == [["sshd", "Invalid user bob from 198.51.100.7"], ["syslog", "job started"]]
+
+    beacons = hunter.run_sql((ROOT / "hunts" / "02_c2_beaconing.sql").read_text(encoding="utf-8"))
+    assert beacons[["src_ip", "dest_ip", "avg_interval_sec", "jitter_sec"]].values.tolist() == [["10.0.0.5", "203.0.113.66", 60, 0]]
+    assert hunter.run_sql((ROOT / "hunts" / "01_rare_processes.sql").read_text(encoding="utf-8")).empty  # Nothing was launched
