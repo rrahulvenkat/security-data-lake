@@ -1,0 +1,32 @@
+# Techniques that a rule or hunt has caught in real data, kept by hand. They get score 4 in the coverage layer.
+# evidence: a file in this repository, or a link to the file in log-detection-engine at the version installed here.
+- technique: T1110
+  caught_by: brute-force
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/REAL_DATA.md
+- technique: T1685.005
+  caught_by: log-cleared
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+- technique: T1098
+  caught_by: new-admin
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+- technique: T1543.003
+  caught_by: suspicious-service
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+- technique: T1218.010
+  caught_by: sigma:proc_creation_win_regsvr32_network_pattern
+  evidence: notes/04_sql_vs_kql_hunting.md
+- technique: T1053.005
+  caught_by: sigma:proc_creation_win_schtasks_susp_pattern
+  evidence: notes/04_sql_vs_kql_hunting.md
+- technique: T1218
+  caught_by: 01_rare_processes.sql
+  evidence: results/TUNING.md
+- technique: T1071
+  caught_by: 02_c2_beaconing.sql
+  evidence: results/TUNING.md
+- technique: T1098.001
+  caught_by: 03_cloudtrail_priv_esc.kql
+  evidence: results/TUNING.md
+- technique: T1685.002
+  caught_by: 03_cloudtrail_priv_esc.kql
+  evidence: results/TUNING.md

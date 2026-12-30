@@ -4,4 +4,6 @@ __pycache__/
 data_lake/
 data/
 *.log
-results/
+# Rebuilt by every hunt. The other files in results/ are evidence and stay in git
+results/HUNT_REPORT.md
+*.egg-info/

@@ -12,8 +12,10 @@ import hashlib
 import io
 import json
 import os
+import platform
 import shutil
 import statistics
+import subprocess
 import tempfile
 import time
 from collections import Counter
@@ -57,6 +59,14 @@ def median_ms(con: duckdb.DuckDBPyConnection, sql: str, runs: int) -> float:
         con.execute(sql).fetchall()
         times.append((time.perf_counter() - start) * 1000)
     return statistics.median(times)
+
+def machine() -> str:
+    """The processor, memory and software that the times below depend on."""
+    processor = platform.processor() or platform.machine()
+    if platform.system() == "Darwin":
+        processor = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip() or processor
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    return f"{processor}, {memory:.0f} GB memory, {platform.system()} {platform.release()}, Python {platform.python_version()}, DuckDB {duckdb.__version__}"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -124,6 +134,7 @@ def main() -> None:
                                         list(compacted.rglob("*.parquet"))),
             "Parquet, one file per source": (f"read_parquet('{merged}/**/*.parquet', hive_partitioning=true)", list(merged.rglob("*.parquet"))),
         }
+        print(f"Measured on: {machine()}\n")
         print(f"{read:,} events read from {len(logs)} files; {len(events):,} stored "
               f"({', '.join(f'{n:,} {source}' for source, n in Counter(e.source for e in events).most_common())}); "
               f"{unreadable:,} unreadable; {sum(e.action != ACTION for e in events):,} used by the detection engine\n")

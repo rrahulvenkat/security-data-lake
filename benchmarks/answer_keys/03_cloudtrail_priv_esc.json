@@ -1,0 +1,38 @@
+{
+ "how": "The API calls that carry out the attack each folder is named after. Written by hand from the folder names.",
+ "tuning": {
+  "T1078__aws_createaccesskey": [
+   "CreateAccessKey"
+  ],
+  "T1078__aws_createloginprofile": [
+   "CreateLoginProfile"
+  ],
+  "T1078__aws_setdefaultpolicyversion": [
+   "SetDefaultPolicyVersion"
+  ],
+  "T1562.008__stop_delete_cloudtrail": [
+   "StopLogging",
+   "DeleteTrail"
+  ]
+ },
+ "held back": {
+  "T1078__aws_create_policy_version": [
+   "CreatePolicyVersion"
+  ],
+  "T1078__aws_updateloginprofile": [
+   "UpdateLoginProfile"
+  ],
+  "T1562.008__update_cloudtrail": [
+   "UpdateTrail"
+  ],
+  "T1562.008__delete_cloudwatch_log_group": [
+   "DeleteLogGroup"
+  ],
+  "T1562.008__put_bucketlifecycle": [
+   "PutBucketLifecycle"
+  ],
+  "T1562.008__aws_bedrock_delete_model_invocation_logging": [
+   "DeleteModelInvocationLoggingConfiguration"
+  ]
+ }
+}

@@ -4,24 +4,21 @@ from __future__ import annotations
 import itertools
 import json
 import runpy
-from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
 
-import fakeredis
 import pyarrow.parquet as pq
 import pytest
-import redis
+from conftest import ROOT, InMemoryRedis, entries, unfinished
 from detection_engine.events import LogEvent
 from detection_engine.windows import event_xml
 
 from security_lake import consumer, producer
-from security_lake.config import ALERT_STREAM, CONSUMER_GROUP, DLQ_STREAM, RAW_LOG_STREAM
+from security_lake.config import ALERT_STREAM, DLQ_STREAM, RAW_LOG_STREAM
 from security_lake.hunt import ThreatHunter
 from security_lake.sink import ParquetLakeSink
 
-ROOT = Path(__file__).parents[1]
 YEAR = datetime.now(timezone.utc).year  # syslog lines have no year, so the engine assumes this one
 NOON = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
 
@@ -41,43 +38,6 @@ LINES = [
     }),
     "not a log line",
 ]
-
-class InMemoryRedis(fakeredis.FakeRedis):
-    """Stops the worker the way Ctrl+C does, once it has read every new message."""
-
-    def xreadgroup(self, **kwargs) -> list:
-        response = super().xreadgroup(**{**kwargs, "block": None})
-        if not response and kwargs["streams"][RAW_LOG_STREAM] == ">":
-            raise KeyboardInterrupt
-        return response
-
-@pytest.fixture
-def client(monkeypatch) -> redis.Redis:
-    """A connection to the Redis that the producer and the worker use."""
-    server = fakeredis.FakeServer()
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: InMemoryRedis(server=server, **options))
-    return redis.Redis.from_url("", decode_responses=True)
-
-@pytest.fixture
-def run(client, tmp_path, monkeypatch):
-    """Sends log lines to Redis, runs the worker until it has read them all, and returns a hunter for its lake."""
-    monkeypatch.setattr(consumer, "LAKE_EVENTS_DIR", tmp_path / "events")
-    monkeypatch.setattr(consumer, "SIGMA_RULES_DIR", ROOT / "rules" / "sigma")
-
-    def run(lines: Sequence[str] = ()) -> ThreatHunter:
-        log = tmp_path / "events.log"
-        log.write_text("\n\n".join(lines), encoding="utf-8")
-        assert producer.stream_file_to_redis(log) == len(lines)
-        consumer.run_worker()
-        return ThreatHunter(f"{tmp_path}/events/**/*.parquet")
-    return run
-
-def entries(client: redis.Redis, stream: str) -> list[dict[str, str]]:
-    return [fields for _, fields in client.xrange(stream)]
-
-def unfinished(client: redis.Redis) -> int:
-    """The number of messages the worker has read but not acknowledged."""
-    return client.xpending(RAW_LOG_STREAM, CONSUMER_GROUP)["pending"]
 
 def test_alerts_and_dead_letters(client, run):
     run(LINES)
@@ -233,9 +193,40 @@ def test_ssh_brute_force_hunt(run):
 def test_cloudtrail_hunt_ignores_other_sources(tmp_path):
     sink = ParquetLakeSink(tmp_path)
     for source, event in [("cloudtrail", "StopLogging"), ("cloudtrail", "CreateAccessKey"), ("cloudtrail", "ListBuckets"),
-                          ("web", "StopLogging"), ("web", "PutUserPolicy")]:
+                          ("cloudtrail", "CreateLoginProfile"), ("cloudtrail", "UpdateAccountPasswordPolicy"),
+                          *(("web", event) for event in ("PutUserPolicy", "CreateAccessKey", "StopLogging", "DeleteTrail"))]:
         sink.add(LogEvent(NOON, source, "other", user=source, detail={"event": event}))
     sink.flush(batch_id="1-0")
     hunt = (ROOT / "hunts" / "03_cloudtrail_priv_esc.kql").read_text(encoding="utf-8")
     found = ThreatHunter(f"{tmp_path}/**/*.parquet").run_kql(hunt)
-    assert sorted(found[["user", "event"]].values.tolist()) == [["cloudtrail", "CreateAccessKey"], ["cloudtrail", "StopLogging"]]
+    assert sorted(found[["user", "event"]].values.tolist()) == [
+        ["cloudtrail", "CreateAccessKey"], ["cloudtrail", "CreateLoginProfile"], ["cloudtrail", "StopLogging"]]
+
+def test_beaconing_hunt_at_any_interval(tmp_path):
+    offsets = [0.4, -1.1, 0.9, -0.6, 1.2, -0.8, 0.3, -0.5]  # Varies by about 0.8, so times 1 and 35 below
+    intervals = {
+        "203.0.113.1": [60 + offset for offset in offsets],
+        "203.0.113.2": [3600 + 35 * offset for offset in offsets],
+        "203.0.113.3": [4, 95, 7200, 31, 640, 12, 2900, 330],  # A person browsing
+    }
+    sink = ParquetLakeSink(tmp_path)
+    for dest_ip, gaps in intervals.items():
+        for seconds in itertools.accumulate(gaps, initial=0):
+            sink.add(LogEvent(NOON + timedelta(seconds=seconds), "windows", "other", src_ip="10.0.0.5", detail={"dest_ip": dest_ip}))
+    sink.flush(batch_id="1-0")
+    hunt = (ROOT / "hunts" / "02_c2_beaconing.sql").read_text(encoding="utf-8")
+    found = ThreatHunter(f"{tmp_path}/**/*.parquet").run_sql(hunt)
+    assert sorted(found["dest_ip"]) == ["203.0.113.1", "203.0.113.2"]
+    assert found["jitter_ratio"].is_monotonic_increasing
+
+def test_beaconing_hunt_on_real_world_quirks(tmp_path):
+    """Two logs that record the same connections don't hide a beacon, and Azure's own agents aren't reported as one."""
+    sink = ParquetLakeSink(tmp_path)
+    for n in range(8):
+        for dest_ip, event_id, delay in [("203.0.113.1", 3, 0), ("203.0.113.1", 5156, 2), ("169.254.169.254", 3, 0), ("168.63.129.16", 3, 0)]:
+            when = NOON + timedelta(seconds=5 * n + delay)
+            sink.add(LogEvent(when, "windows", "other", src_ip="10.0.0.5", detail={"dest_ip": dest_ip, "event_id": event_id}))
+    sink.flush(batch_id="1-0")
+    hunt = (ROOT / "hunts" / "02_c2_beaconing.sql").read_text(encoding="utf-8")
+    found = ThreatHunter(f"{tmp_path}/**/*.parquet").run_sql(hunt)
+    assert found[["dest_ip", "total_connections", "avg_interval_sec"]].values.tolist() == [["203.0.113.1", 8, 5]]

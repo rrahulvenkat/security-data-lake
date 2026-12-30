@@ -1,5 +1,13 @@
+// Hypothesis: An attacker with stolen AWS credentials grants themselves lasting
+// access with new keys or policies, then switches off the logs that would show it.
+// MITRE ATT&CK: T1098.001 (Additional Cloud Credentials), T1098.003 (Additional Cloud Roles), T1685.002 (Disable or Modify Cloud Log)
+// Tuning (results/TUNING.md): LoginProfile was added, because giving a user a console password is another way to
+// keep access. PasswordPolicy is left out: it sets password rules for the account and gives nobody access.
+
 SecurityEvents
-| where source == "cloudtrail" and (event contains "Policy" or event contains "AccessKey" or event contains "Logging" or event contains "Trail")
+| where source == "cloudtrail"
+| where event contains "Policy" or event contains "AccessKey" or event contains "Logging" or event contains "Trail" or event contains "LoginProfile"
+| where not(event contains "PasswordPolicy")
 | summarize count() by user, src_ip, event
 | order by count_ desc
 | take 20

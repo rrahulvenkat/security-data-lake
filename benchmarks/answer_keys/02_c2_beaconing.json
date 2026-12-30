@@ -1,0 +1,42 @@
+{
+ "how": "Five or more connections of an Empire or Covenant agent to its server, by capture. Made by c2_connections() from the raw events.",
+ "OTRF, tuning": [
+  [
+   "defense_evasion__empire_dllinjection_LoadLibrary_CreateRemoteThread",
+   "172.18.39.5",
+   "10.10.10.5"
+  ],
+  [
+   "defense_evasion__empire_launcher_sct_regsvr32",
+   "172.18.39.5",
+   "10.10.10.5"
+  ],
+  [
+   "defense_evasion__empire_monologue_netntlm_downgrade",
+   "172.18.39.105",
+   "172.18.39.8"
+  ],
+  [
+   "defense_evasion__empire_psinject_PEinjection",
+   "172.18.39.5",
+   "10.10.10.5"
+  ]
+ ],
+ "OTRF, held back": [
+  [
+   "credential_access__empire_mimikatz_logonpasswords",
+   "172.18.39.5",
+   "10.10.10.5"
+  ],
+  [
+   "credential_access__empire_mimikatz_lsadump_patch",
+   "172.18.39.5",
+   "10.10.10.5"
+  ],
+  [
+   "persistence__empire_persistence_registry_modification_run_keys_elevated_user",
+   "172.18.39.5",
+   "10.10.10.5"
+  ]
+ ]
+}

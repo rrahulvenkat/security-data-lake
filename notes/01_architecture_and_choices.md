@@ -16,7 +16,7 @@ Instead of deploying a heavy Java/JVM stack (Kafka + Elasticsearch) that demands
 | ----------------------- | ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | Streaming Queue         | Redis Streams          | Apache Kafka / AWS Kinesis     | Gives real consumer groups, `XACK` reliability, and Dead-Letter Queues in a single lightweight Docker container. |
 | Lakehouse Storage       | Apache Parquet         | Snowflake / S3 Security Lake   | Columnar compression (86% smaller than JSONL in the README benchmark) + Hive partitioning (`source=.../date=...`). |
-| Analytical Query Engine | DuckDB                 | Snowflake / Athena / Sentinel  | Embedded vectorized SQL engine that queries Parquet files directly in milliseconds with zero server setup.       |
+| Analytical Query Engine | DuckDB                 | Snowflake / Athena / Sentinel  | Embedded vectorized SQL engine that queries Parquet files directly with zero server setup (7 to 110 ms per hunt in the README benchmark).       |
 | Real-Time Rules         | `log-detection-engine` | Flink / Sigma Streaming Engine | Reuses existing parsers, 14 stateful Python rules, 13 Sigma rules (pySigma), and alert deduplication.            |
 
 ## Two Loops Working Together
