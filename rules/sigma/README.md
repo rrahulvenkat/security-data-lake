@@ -1,8 +1,8 @@
 # Sigma rules
 
-Eleven community rules from [SigmaHQ/sigma](https://github.com/SigmaHQ/sigma),
+Thirteen community rules from [SigmaHQ/sigma](https://github.com/SigmaHQ/sigma),
 release [r2026-07-01](https://github.com/SigmaHQ/sigma/releases/tag/r2026-07-01),
-copied **unmodified** by way of
+copied **unmodified**. Eleven came by way of
 [log-detection-engine](https://github.com/rrahulvenkat/log-detection-engine/tree/v0.3.0/rules/sigma),
 whose installed package does not include them. Their authors are named in each file and in every alert.
 
@@ -13,8 +13,10 @@ not under this repository's license.
 | Rule | Path in SigmaHQ |
 |---|---|
 | `windows/proc_creation_win_certutil_download.yml` | `rules/windows/process_creation/` |
+| `windows/proc_creation_win_regsvr32_network_pattern.yml` | `rules/windows/process_creation/` |
 | `windows/proc_creation_win_rundll32_process_dump_via_comsvcs.yml` | `rules/windows/process_creation/` |
 | `windows/proc_creation_win_schtasks_creation_temp_folder.yml` | `rules/windows/process_creation/` |
+| `windows/proc_creation_win_schtasks_susp_pattern.yml` | `rules/windows/process_creation/` |
 | `windows/proc_creation_win_susp_shadow_copies_deletion.yml` | `rules/windows/process_creation/` |
 | `windows/proc_creation_win_whoami_priv_discovery.yml` | `rules/windows/process_creation/` |
 | `windows/win_system_service_install_sysinternals_psexec.yml` | `rules/windows/builtin/system/service_control_manager/` |

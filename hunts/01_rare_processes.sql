@@ -16,4 +16,4 @@ AND action = 'process_created'
 GROUP BY 1, 2
 HAVING COUNT() <= 3
 ORDER BY execution_count ASC, parent_process ASC
-LIMIT 20;
+LIMIT 100;
