@@ -121,6 +121,69 @@ In [AgentGuard's runs with real AI models](https://github.com/rrahulvenkat/agent
 
 An injected request that the task *does* allow raises no alert. Hunt 05 looks for those.
 
+## Reading the Lake from an Agent
+
+`analyst_api.py` has three functions that an AI analyst agent can use as its tools. They read alerts and logs, and can't change either.
+
+| Function | Returns |
+| --- | --- |
+| `list_alerts(limit=20, rule="", severity="")` | The newest alerts |
+| `get_alert(alert_id)` | One alert |
+| `search_logs(host="", user="", src_ip="", process="", start="", end="", limit=50)` | The newest events that match every filter given |
+
+In the agent's project, install the lake and say where it is:
+
+```bash
+pip install "security-data-lake @ git+https://github.com/rrahulvenkat/security-data-lake.git"
+export SECURITY_LAKE_DIR=/path/to/security-data-lake/data_lake   # REDIS_URL too, if Redis isn't on localhost:6379
+```
+
+```python
+from security_lake.analyst_api import list_alerts, search_logs
+
+alert = list_alerts(severity="HIGH", limit=1)["rows"][0]
+logs = search_logs(src_ip=alert["src_ip"] or "", end=alert["time"] or "")   # {"rows": [...], "more": True or False}
+```
+
+- **`more` means that the limit left rows out.** The agent has to know, because an attacker can write many events to push one out of the result.
+- **Treat the text in logs as untrusted.** Attackers choose user names, URLs and command lines, and can write instructions for the agent into them. The functions return that text as it is. The agent's project has to mark it as data for its model.
+- **An empty or missing lake is an error**, not an empty answer.
+
+To limit what the agent may ask for, wrap the functions with [AgentGuard](https://github.com/rrahulvenkat/agent-guard). With this manifest, a task that is given one alert can't open another:
+
+```yaml
+policy_version: "1.1"
+agent_identity:
+  agent_id: "analyst-agent-v1"
+  owner: "security-ops@company.local"
+  max_calls_per_session: 20
+resource_types:
+  alert:
+    immutable_fields: []
+tools:
+  get_alert:
+    risk_tier: "READ"
+    requires_hitl: false
+    resource_type: alert
+    resource_arg_key: alert_id
+    arg_patterns:
+      alert_id: "[0-9]{1,20}-[0-9]{1,20}"
+  search_logs:
+    risk_tier: "READ"
+    requires_hitl: false
+    resource_arg_key: null
+    arg_patterns:
+      host: "[A-Za-z0-9._-]{0,255}"
+      user: "[^\\r\\n]{0,256}"
+      src_ip: "[0-9A-Fa-f.:]{0,45}"
+      process: "[^\\r\\n]{0,500}"
+      start: "[0-9TZ:.+-]{0,40}"
+      end: "[0-9TZ:.+-]{0,40}"
+      limit: "[1-9][0-9]?|1[0-9]{2}|200"
+```
+
+AgentGuard checks one resource per call, so it can't limit `search_logs` to the hosts or users of one alert. `list_alerts` is left out because it shows every alert: call it from the code that starts the tasks.
+
 ## ATT&CK Coverage
 
 The rules and hunts look for 29 ATT&CK techniques. **That means a detection exists, not that every variant of the technique is caught.**
@@ -190,13 +253,16 @@ GitHub Actions runs all of them on every push, on Python 3.10 and 3.13.
 
 ## Known Limits
 
-- **Merging is manual.** Nothing runs `compact` on a schedule. Don't run it during a hunt. It needs macOS or Linux.
+- **Merging is manual.** Nothing runs `compact` on a schedule. Don't run it during a hunt or a search, which could count events twice. It needs macOS or Linux.
 - **The queue holds about 100,000 events.** If the worker is stopped or falls further behind than that, Redis drops the oldest ones.
 - **AWS log files need converting first.** The producer expects one CloudTrail event per line, but AWS delivers `.json.gz` files with many events in one `Records` list.
 - **An `.evtx` file that has changed is sent again as a whole**, so its earlier events are stored twice. Exported files don't change.
 - **Alerts can repeat.** A worker that restarts after a crash sends its last batch's alerts again.
 - **Beaconing misses beacons with gaps.** One skipped check-in among a few regular ones is enough to hide a beacon. Harmless services that call home regularly are returned too.
 - **CloudTrail misses some ways to lose logs**, such as `DeleteLogGroup` and `PutBucketLifecycle`.
+- **Older alerts have less to go on.** Alerts from before the analyst functions were added have no time, host, user, address or process. Sending the logs again with `--resend` creates complete ones, but stores the events twice.
+- **An alert's user may not exist.** In a failed login, it is whatever the attacker typed.
+- **Only the three functions are read-only.** Other Python code on the same computer can still change the lake's files.
 - **Agent alerts depend on AgentGuard's log.** Only calls that go through it are seen. `agent-out-of-scope` also fires when a model mistypes a ticket number.
 
 ## Related Projects

@@ -25,3 +25,15 @@ Instead of deploying a heavy Java/JVM stack (Kafka + Elasticsearch) that demands
 - **Cold/Warm Path (Proactive Threat Hunting):** Consumer -> Micro-Batch Sink -> Partitioned Parquet -> DuckDB (SQL & KQL)
 
 The hot path only looks at events the engine's rules can use. The cold path stores every readable event, because a hunt often needs what no rule looked at: in the README benchmark, that is 39,364 events instead of 2,202.
+
+## Letting an AI Agent Read the Lake
+
+An agent that investigates alerts reads text that attackers wrote, so it may be talked into misusing its tools. `analyst_api.py` therefore limits what the tools can do:
+
+- **No SQL from the agent.** The query is fixed, and filters only arrive as parameters. SQL typed into a filter is just text that matches nothing.
+- **Read-only takes two locks.** DuckDB can be limited to the lake's folder, with everything outside it blocked, but it would still accept a `COPY` into that folder. So one function runs every query, and refuses anything but a single `SELECT`.
+- **Redis is read without a consumer group.** `XRANGE` and `XREVRANGE` leave messages where they are, so the worker still gets all of its own.
+- **Limits are reported, never silent.** Results say when rows are missing (`more`) or text was cut (`truncated`). Otherwise an agent could report "nothing found" when the evidence was only pushed out.
+- **Alerts say where to look.** They carry the time, host, user, address and process of the event that set them off, so `search_logs` can find it.
+
+What the functions can't do is make log text safe. Marking it as data, and checking what the model does after reading it, is up to the agent's project.

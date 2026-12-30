@@ -10,8 +10,9 @@ SENT_FILES = "security:sent_files"  # Which files the producer has sent, and how
 CONSUMER_GROUP = "detection_lake_workers"
 CONSUMER_NAME = "worker-1"  # Unique per running worker: it resumes unfinished messages by this name
 
-LAKE_EVENTS_DIR = Path("data_lake/events")
-LAKE_ALERTS_DIR = Path("data_lake/alerts")
+LAKE_DIR = Path(os.environ.get("SECURITY_LAKE_DIR", "data_lake"))
+LAKE_EVENTS_DIR = LAKE_DIR / "events"
+LAKE_ALERTS_DIR = LAKE_DIR / "alerts"
 SIGMA_RULES_DIR = Path("rules/sigma")
 
 BATCH_SIZE = 500          # Flush to Parquet every 500 events

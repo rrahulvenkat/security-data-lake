@@ -63,3 +63,8 @@ def test_producer_to_lake(client, tmp_path):
     assert [fields["raw_line"] for _, fields in client.xrange(DLQ_STREAM)] == ["not a log line"]
     hunter = ThreatHunter(f"{tmp_path}/data_lake/events/**/*.parquet")
     assert len(hunter.run_sql("SELECT * FROM security_events")) == 5
+
+    # An analyst agent runs in a folder of its own
+    code = "from security_lake.analyst_api import *; a = list_alerts()['rows'][0]; print(a['src_ip'], len(search_logs(src_ip=a['src_ip'])['rows']))"
+    analyst = {"cwd": tmp_path / "rules", "env": {**program["env"], "SECURITY_LAKE_DIR": str(tmp_path / "data_lake")}}
+    assert subprocess.run([sys.executable, "-c", code], check=True, timeout=30, capture_output=True, text=True, **analyst).stdout == "198.51.100.7 5\n"

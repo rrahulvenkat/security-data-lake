@@ -9,7 +9,7 @@ from security_lake.kql import kql_to_sql
 from security_lake.sink import EVENT_SCHEMA
 
 class ThreatHunter:
-    def __init__(self, parquet_glob: str = "data_lake/events/**/*.parquet") -> None:
+    def __init__(self, parquet_glob: str = f"{LAKE_EVENTS_DIR}/**/*.parquet") -> None:
         self.con = duckdb.connect(":memory:")
         # The empty table adds, as NULL, any column that is newer than every file in the lake
         self.con.register("all_columns", EVENT_SCHEMA.empty_table())

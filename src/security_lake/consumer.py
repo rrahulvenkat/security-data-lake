@@ -50,6 +50,15 @@ def detect(raw_line: str, rules: list[Rule]) -> tuple[LogEvent, list[Alert]]:
     duplicates = {id(alert) for alert in find_duplicates(alerts)}
     return event, [alert for alert in alerts if id(alert) not in duplicates]
 
+def context(alert: Alert) -> dict[str, str]:
+    """Where to look for this alert in the lake: the fields of the event that set it off, without the ones it doesn't have."""
+    if not alert.evidence:
+        return {"time": alert.time.isoformat()}
+    event = alert.evidence[-1]
+    fields = {"time": event.time.isoformat(), "source": event.source, "host": event.host, "user": event.user, "src_ip": event.src_ip,
+              "process": event.detail.get("process"), "first_seen": min(e.time for e in alert.evidence).isoformat(), "events": len(alert.evidence)}
+    return {name: str(value) for name, value in fields.items() if value not in (None, "")}
+
 def publish(client: redis.Redis, alerts: list[Alert]) -> None:
     for alert in alerts:
         techniques = {technique_of(alert.rule, alert)[0], *MORE_TECHNIQUES.get(alert.rule, ())} - {"-"}
@@ -60,6 +69,7 @@ def publish(client: redis.Redis, alerts: list[Alert]) -> None:
                 "severity": alert.severity.name,
                 "summary": alert.summary,
                 "techniques": json.dumps(sorted(techniques)),
+                **context(alert),
             },
         )
         print(f"[ALERT] {alert.severity.name} | {alert.rule}: {alert.summary}")
