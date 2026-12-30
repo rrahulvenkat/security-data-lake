@@ -1,5 +1,5 @@
 SecurityEvents
-| where source == "cloudtrail" and event contains "Policy" or event contains "AccessKey" or event contains "Logging" or event contains "Trail"
+| where source == "cloudtrail" and (event contains "Policy" or event contains "AccessKey" or event contains "Logging" or event contains "Trail")
 | summarize count() by user, src_ip, event
 | order by count_ desc
 | take 20

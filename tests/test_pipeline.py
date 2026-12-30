@@ -13,11 +13,13 @@ import fakeredis
 import pyarrow.parquet as pq
 import pytest
 import redis
+from detection_engine.events import LogEvent
 from detection_engine.windows import event_xml
 
 from security_lake import consumer, producer
 from security_lake.config import ALERT_STREAM, CONSUMER_GROUP, DLQ_STREAM, RAW_LOG_STREAM
 from security_lake.hunt import ThreatHunter
+from security_lake.sink import ParquetLakeSink
 
 ROOT = Path(__file__).parents[1]
 YEAR = datetime.now(timezone.utc).year  # syslog lines have no year, so the engine assumes this one
@@ -164,14 +166,16 @@ def test_restart_after_redis_dropped_unfinished_messages(client, run, crash):
     assert len(entries(client, DLQ_STREAM)) == 3
     assert set(hunter.run_sql("SELECT raw FROM security_events")["raw"]) == set(LINES[:5])
 
-def test_evtx_file(client, run, monkeypatch, capsys):
+def test_evtx_file(client, run, tmp_path, monkeypatch, capsys):
     """python-evtx writes an event over several lines. It must arrive as one, and a damaged event must not stop the file."""
     script = event_xml(4688, NOON, {"NewProcessName": r"C:\cmd.exe", "CommandLine": "echo one\necho two"})
     damaged = Mock(xml=Mock(side_effect=KeyError(0)))
     evtx = MagicMock()
     evtx.return_value.__enter__.return_value.records.return_value = [damaged, Mock(xml=lambda: script.replace("><", ">\n<"))]
     monkeypatch.setattr(producer, "Evtx", evtx)
-    assert producer.stream_file_to_redis(Path("Security.EVTX")) == 1
+    file = tmp_path / "Security.EVTX"
+    file.write_bytes(b"content")
+    assert producer.stream_file_to_redis(file) == 1
     assert "Skipped 1 damaged" in capsys.readouterr().out
     assert run().run_sql("SELECT command_line FROM security_events").values.tolist() == [["echo one\necho two"]]
 
@@ -225,3 +229,13 @@ def test_ssh_brute_force_hunt(run):
     assert found[["src_ip", "failed_logins", "users_tried", "got_in_as"]].values.tolist() == [
         ["198.51.100.8", 5, 5, "user1"], ["198.51.100.7", 6, 1, ""], ["198.51.100.9", 5, 1, ""],
     ]
+
+def test_cloudtrail_hunt_ignores_other_sources(tmp_path):
+    sink = ParquetLakeSink(tmp_path)
+    for source, event in [("cloudtrail", "StopLogging"), ("cloudtrail", "CreateAccessKey"), ("cloudtrail", "ListBuckets"),
+                          ("web", "StopLogging"), ("web", "PutUserPolicy")]:
+        sink.add(LogEvent(NOON, source, "other", user=source, detail={"event": event}))
+    sink.flush(batch_id="1-0")
+    hunt = (ROOT / "hunts" / "03_cloudtrail_priv_esc.kql").read_text(encoding="utf-8")
+    found = ThreatHunter(f"{tmp_path}/**/*.parquet").run_kql(hunt)
+    assert sorted(found[["user", "event"]].values.tolist()) == [["cloudtrail", "CreateAccessKey"], ["cloudtrail", "StopLogging"]]

@@ -46,6 +46,7 @@ pip install -e ".[dev]"
 python -m security_lake.consumer
 
 # 4. Stream logs into Redis: text, JSONL or Windows .evtx (in a second terminal)
+#    Events sent before are skipped, so a growing log can be sent again. --resend sends them anyway
 python -m security_lake.producer path/to/logs.jsonl
 
 # 5. Optional: merge the worker's small files, for faster hunts (the worker can keep running)
