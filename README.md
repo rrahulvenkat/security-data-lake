@@ -30,7 +30,7 @@ It ingests heterogeneous logs through Redis Streams, runs real-time detections v
 - [x] **Milestone 1 — Streaming Ingestion & Worker:** Dockerized Redis Stack + `producer.py` & `consumer.py` with consumer groups, `XACK`, DLQ routing, and real-time `log-detection-engine` evaluation.
 - [x] **Milestone 2 — Partitioned Parquet Lakehouse:** Micro-batch `ParquetLakeSink` writing Snappy-compressed, Hive-partitioned `.parquet` files.
 - [x] **Milestone 3 — SQL & KQL Threat Hunting:** DuckDB query runner (`hunt.py`) + lightweight KQL-to-SQL transpiler (`kql.py`) + Markdown hunt reporting.
-- [ ] **Milestone 4 — Benchmarks & CI/CD:** Storage/latency benchmarks (`benchmarks/measure_lake.py`) on 37,000+ EVTX/SSH events + GitHub Actions integration pipeline with a Redis service container.
+- [x] **Milestone 4 — Benchmarks & CI/CD:** Storage/latency benchmarks (`benchmarks/measure_lake.py`) on EVTX/SSH logs + GitHub Actions integration pipeline with a Redis service container.
 
 ## Quickstart
 
@@ -61,9 +61,29 @@ Detailed design rationale, trade-offs, and query references live in [`notes/`](n
 - [`03_parquet_and_duckdb.md`](notes/03_parquet_and_duckdb.md) — Columnar storage layout, compression, and partition pruning
 - [`04_sql_vs_kql_hunting.md`](notes/04_sql_vs_kql_hunting.md) — Proactive threat hunting vs. detection engineering + KQL/SQL guide
 
-## Benchmarks (In Progress)
+## Benchmarks
 
-| Metric                        | Raw JSONL Baseline | Snappy Parquet + DuckDB | Improvement |
-| ----------------------------- | ------------------ | ----------------------- | ----------- |
-| Storage Size (37k events)     | TBD                | TBD                     | TBD         |
-| Process-Stacking Hunt Latency | TBD                | TBD                     | TBD         |
+Measured on the [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (278 files) and [Loghub OpenSSH](https://github.com/logpai/loghub/tree/master/OpenSSH) logs. Of their 39,364 events, `log-detection-engine` uses 2,202, and only those reach the lake. Every row below holds the same 2,202 events.
+
+| Format                              | Files | Size     | Process-Stacking Hunt (median of 30) |
+| ----------------------------------- | ----: | -------: | -----------------------------------: |
+| JSONL                               |     1 | 5,169 KB |                               7.8 ms |
+| Parquet lake, as the worker writes it |   128 | 2,355 KB |                              29.5 ms |
+| Same rows, one Parquet file per source |     2 |   682 KB |                               3.7 ms |
+
+The lake is 54% smaller than JSONL, but the hunt is slower on it: these samples span many dates, so the lake is 128 small files, and opening them costs more than reading them. Merged into one file per source, the same rows are 87% smaller than JSONL and the hunt runs about twice as fast. The worker doesn't merge files yet.
+
+```bash
+python benchmarks/measure_lake.py path/to/evtx-samples path/to/OpenSSH_2k.log
+```
+
+The first run converts the `.evtx` files, which takes about two minutes. Later runs take seconds.
+
+## Tests
+
+```bash
+pytest                                                  # Redis in memory
+TEST_REDIS_URL=redis://localhost:6379/15 pytest         # Also runs the real programs against the Redis from step 1
+```
+
+GitHub Actions runs both on every push, on Python 3.10 and 3.13.

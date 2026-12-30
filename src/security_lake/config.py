@@ -1,6 +1,7 @@
+import os
 from pathlib import Path
 
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 RAW_LOG_STREAM = "security:raw_logs"
 ALERT_STREAM = "security:alerts"
 DLQ_STREAM = "security:dlq"
