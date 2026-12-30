@@ -267,6 +267,8 @@ GitHub Actions runs all of them on every push, on Python 3.10 and 3.13.
 
 ## Related Projects
 
+**[See how they connect](https://rrahulvenkat.github.io/security-portfolio/)**: one page with the main results and a five-minute demo.
+
 - [log-detection-engine](https://github.com/rrahulvenkat/log-detection-engine): the parsers and rules that the worker runs
 - [ssh-detection-eval](https://github.com/rrahulvenkat/ssh-detection-eval): rules against an LLM on the same SSH logs
 - [ssh-hybrid-detector](https://github.com/rrahulvenkat/ssh-hybrid-detector): rules first, with an LLM only where they fall short
