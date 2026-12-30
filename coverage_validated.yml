@@ -2,16 +2,16 @@
 # evidence: a file in this repository, or a link to the file in log-detection-engine at the version installed here.
 - technique: T1110
   caught_by: brute-force
-  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/REAL_DATA.md
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/REAL_DATA.md
 - technique: T1685.005
   caught_by: log-cleared
-  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md
 - technique: T1098
   caught_by: new-admin
-  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md
 - technique: T1543.003
   caught_by: suspicious-service
-  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md
+  evidence: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md
 - technique: T1218.010
   caught_by: sigma:proc_creation_win_regsvr32_network_pattern
   evidence: notes/04_sql_vs_kql_hunting.md
@@ -30,3 +30,6 @@
 - technique: T1685.002
   caught_by: 03_cloudtrail_priv_esc.kql
   evidence: results/TUNING.md
+- technique: T1698
+  caught_by: agent-out-of-scope
+  evidence: https://github.com/rrahulvenkat/agent-guard/blob/main/docs/llm-demo-output.txt

@@ -22,7 +22,7 @@ Two producers sending the same file at the same moment would both send it.
 
 ## Does a Stream Raise the Same Alerts as a File?
 
-`tests/test_replay.py` sends the replay logs of every Sigma rule through the pipeline and compares the alerts with those `log-detection-engine` finds in the same file. They match, apart from one intended difference:
+`tests/test_replay.py` sends the replay logs of every Sigma rule and every AI agent rule through the pipeline and compares the alerts with those `log-detection-engine` finds in the same file. They match, apart from one intended difference:
 
 - **Duplicates are dropped.** A Sigma rule and a Python rule can catch the same event. The worker sends only the more severe alert, or the Python rule's if both are equally severe. For example, a CloudTrail `StopLogging` call matches `aws_cloudtrail_disable_logging`, but the alert sent is `cloud-sensitive-action`. The engine marks such duplicates too, but keeps them in its results.
 

@@ -30,6 +30,14 @@ Every readable event is stored, not only those the detection rules use: a hunt o
 - **Then leave the hunt alone.** The held-back data showed why beacons were missed: an agent skips a check-in while it runs a task, and one long gap raises the standard deviation. A median would probably help, but testing it on the same data would prove nothing. It needs new captures.
 - **The same event can be logged twice.** Sysmon and the Windows logs both record process launches and connections. That doubled the counts of rare processes, and hid a beacon between extra timestamps.
 
+## Hunting an AI Agent
+
+[AgentGuard](https://github.com/rrahulvenkat/agent-guard) logs what an AI agent asked for and whether it was allowed. Denied calls raise alerts. Hunt 05 looks at the *allowed* ones, in case a task was given too many permissions.
+
+- **"Rare" alone doesn't work.** Most tickets are handled once, so stacking by ticket listed nearly all of them: 496 rows for 8 injected calls. The hunt now skips the first ticket of each task, because an agent has to read its own ticket before it can find instructions in it. That left 228 rows, with all 8 in the first 28.
+- **The log quotes the attacker.** `resource_id` and `reason` can hold whatever the agent was told to type. The rules only trust the start of `reason`, which AgentGuard writes, and alerts never repeat either field.
+- **Names get reused.** Six separate runs shared one `session_id`, so the hunt counts `mandate_id`, which is new for every task.
+
 ## KQL Pitfall: `and` Binds Tighter Than `or`
 
 `where source == "cloudtrail" and event contains "Policy" or event contains "Trail"` applies the source check to the first condition only. The CloudTrail hunt had this mistake. It now has a `where` step for the source and another for the alternatives, and events must pass both. Brackets work too: `source == "cloudtrail" and (... or ...)`.

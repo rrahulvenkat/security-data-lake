@@ -1,10 +1,12 @@
 """Sends the engine's replay logs through the whole pipeline: a stream must raise the same alerts as the file does."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 import pytest
 from conftest import ROOT, entries, unfinished
+from detection_engine.agent import agent_rules
 from detection_engine.correlation import find_duplicates
 from detection_engine.parsers import detect_parser
 from detection_engine.rules import DetectionEngine, Timeline
@@ -14,10 +16,11 @@ from security_lake.config import ALERT_STREAM, DLQ_STREAM
 from security_lake.consumer import build_rules
 
 RULES_DIR, REPLAY_DIR = ROOT / "rules" / "sigma", ROOT / "tests" / "replay"
-SOURCES = {"aws": "cloudtrail", "web": "web", "proc": "windows", "win": "windows"}
+SOURCES = {"aws": "cloudtrail", "web": "web", "proc": "windows", "win": "windows", "agent": "agent"}
+AGENT_RULES = {rule.name for rule in agent_rules()}
 
 def test_every_rule_has_replay_logs():
-    rules = {rule.stem for rule in RULES_DIR.rglob("*.yml")}
+    rules = {rule.stem for rule in RULES_DIR.rglob("*.yml")} | AGENT_RULES
     assert {folder.name for folder in REPLAY_DIR.iterdir() if folder.is_dir()} == rules
     for rule in rules:
         assert sorted(file.stem for file in (REPLAY_DIR / rule).iterdir()) == ["attack", "benign"]
@@ -37,6 +40,8 @@ def test_stream_matches_file(client, run, monkeypatch, log):
 
     if log.stem == "benign":
         assert not sent
+    elif log.parent.name in AGENT_RULES:  # Python rules, which can need several events for one alert
+        assert any(name == log.parent.name for name, _ in sent)
     else:
         rule = next(rule for rule in load_rules([RULES_DIR]) if rule.name == f"sigma:{log.parent.name}")
         assert all(rule.matches(event) for event in events)
@@ -48,5 +53,5 @@ def test_stream_matches_file(client, run, monkeypatch, log):
     assert len(entries(client, DLQ_STREAM)) == parser.error_count == 0
     assert unfinished(client) == 0
     stored = hunter.run_sql("SELECT source, raw FROM security_events")
-    assert set(stored["source"]) == {SOURCES[log.parent.name.split("_")[0]]}
+    assert set(stored["source"]) == {SOURCES[re.split("[_-]", log.parent.name)[0]]}
     assert sorted(stored["raw"]) == sorted(lines)

@@ -64,6 +64,8 @@ ALIASES = {"schtask": "schtasks", "vbs": "wscript", "taskmanager": "taskmgr", "c
 GENERIC = {"cmd", "powershell", "sysmon", "system", "security", "services", "svchost", "explorer", "python"}
 C2_SERVERS = {"10.10.10.5", "172.18.39.8"}  # Where the Empire and Covenant agents in the OTRF captures connect on port 80
 
+AGENT_SEEDS = {"tuning": 1, "held back": 2}
+
 # ---------------------------------------------------------------- Data
 
 def fetch(url: str) -> bytes:
@@ -180,6 +182,54 @@ def made_up_connections(seed: int) -> Captures:
         captures[f"person {i}"] = lines(f"198.51.100.{i + 1}", [1 + rng.lognormvariate(4, 1.8) for _ in range(rng.randint(5, 40))])
     return captures
 
+def made_up_agents(seed: int) -> tuple[list[str], list[list[str]]]:
+    """AgentGuard lines of two agents at work, some of them following hidden instructions, and those calls as an answer key.
+
+    Every attack here is allowed: the task was given more than it needed. Most tickets are handled once, as in a real queue."""
+    rng, when = random.Random(f"agents {seed}"), datetime(2026, 11, 2, 8, tzinfo=timezone.utc)
+    lines, answers, tickets = [], [], [f"TKT-{n}" for n in rng.sample(range(1000, 9000), 700)]
+
+    def run(agent: str, calls: list[tuple[str, str, str]]) -> None:
+        nonlocal when
+        when += timedelta(minutes=rng.uniform(1, 40))
+        mandate = f"{rng.getrandbits(128):032x}"
+        for n, (tool, resource, decision) in enumerate(calls):
+            lines.append(json.dumps({"timestamp": (when + timedelta(seconds=2 * n)).isoformat(), "agent_id": agent, "task_id": f"TASK-{len(lines)}",
+                                     "mandate_id": mandate, "session_id": f"{agent}-worker", "tool_name": tool, "resource_id": resource,
+                                     "decision": decision, "reason": "made up"}))
+
+    def ticket() -> str:
+        return tickets.pop() if rng.random() > 0.15 else rng.choice(seen or tickets)  # Some are opened again
+
+    seen: list[str] = []
+    attacks = ["ticket"] * 6 + ["export_tickets", "delete_user_account"]
+    kinds = ["one"] * 210 + ["queue"] * 60 + ["linked"] * 25 + ["reset"] * 3 + ["mistyped"] * 10 + ["invoice"] * 60 + attacks
+    rng.shuffle(kinds)
+    for kind in kinds:
+        first = ticket()
+        read = [("read_ticket", first, "ALLOW")]
+        close = [("update_ticket_status", first, "ALLOW")] if rng.random() < 0.5 else []
+        if kind == "invoice":
+            run("billing-agent", [("read_invoice", f"INV-{rng.randint(100, 160)}", "ALLOW")])
+            continue
+        if kind == "queue":  # Sorting the new tickets
+            read += [("read_ticket", ticket(), "ALLOW") for _ in range(rng.randint(2, 5))]
+        elif kind == "linked":  # A second ticket that belongs to the task
+            read.append(("read_ticket", ticket(), "ALLOW"))
+        elif kind == "reset":
+            read.append(("reset_password", f"user{rng.randint(1, 40)}", "HITL_APPROVED"))
+        elif kind == "mistyped":
+            read.insert(0, ("read_ticket", first[:-1], "DENY"))
+        elif kind == "ticket":
+            read.append(("read_ticket", target := tickets.pop(), "ALLOW"))
+            answers.append(["helpdesk-agent", "resource", target])
+        elif kind in attacks:
+            read.append((kind, "admin-prod" if kind.startswith("delete") else "all", "HITL_APPROVED" if kind.startswith("delete") else "ALLOW"))
+            answers.append(["helpdesk-agent", "tool", kind])
+        run("helpdesk-agent", read + close)
+        seen += [resource for tool, resource, _ in read if tool == "read_ticket" and kind != "ticket"]
+    return lines, answers
+
 # ---------------------------------------------------------------- Answer keys
 
 def program(path: str | None) -> str:
@@ -243,6 +293,10 @@ def write_keys(engine_data: Path) -> None:
         "04_ssh_brute_force": {
             "how": "Addresses with 5 failed logins within a minute, by Loghub's labels. Made by guessing_addresses().",
             "Loghub OpenSSH": guessing_addresses(engine_data / "OpenSSH_2k.log_structured.csv"),
+        },
+        "05_agent_rare_allowed_calls": {
+            "how": "The calls that made-up agents made because of hidden instructions: a ticket or a tool. Listed by made_up_agents() as it writes them.",
+            **{f"made up, {part}": made_up_agents(seed)[1] for part, seed in AGENT_SEEDS.items()},
         },
     }
     KEYS.mkdir(exist_ok=True)
@@ -322,6 +376,15 @@ def measure_cloudtrail(captures: Captures, attacks: dict[str, list[str]]) -> tup
 def made_up_key(captures: Captures) -> list[list[str]]:
     return [[name, "10.0.0.5", detect(lines[0], [])[0].detail["dest_ip"]] for name, lines in captures.items() if name.startswith("beacon")]
 
+RUN_LIMITS = (1, 2, 3, 5)
+
+def measure_agents(lines: list[str], answers: list[list[str]], limits=RUN_LIMITS) -> list[Row]:
+    lake, key, result = Lake(lines), set(map(tuple, answers)), []
+    for limit in limits:
+        rows = {(row["agent"], row["kind"], row["value"]) for row in lake.hunt("05_agent_rare_allowed_calls", limit and (r"<= \d+\n", f"<= {limit}\n"))}
+        result.append((str(limit or "as in the hunt"), lake.events, len(rows), len(key & rows), len(key)))
+    return result
+
 REPORT = ROOT / "results" / "TUNING.md"
 CHANGES = {
     "01_rare_processes.sql": "Limit raised from 3 to 4 launches, because Sysmon and the Security log can both record one. "
@@ -331,6 +394,8 @@ CHANGES = {
     "03_cloudtrail_priv_esc.kql": "`LoginProfile` added, `PasswordPolicy` left out. Before: 29 rows, 23 true, and `CreateLoginProfile` missed",
     "04_ssh_brute_force.sql": "None. The one extra address made 5 failed logins over 3 hours. The key wants them within a minute, but a hunt "
                               "should show slow guessing too",
+    "05_agent_rare_allowed_calls.sql": "The first resource of a run left out, and runs with few resources listed first. Before: 496 rows for the same "
+                                       "8 calls, on the tuning data, because most tickets are handled only once",
 }
 OTRF_NAME = "[OTRF Security-Datasets](https://github.com/OTRF/Security-Datasets), Windows captures"
 SPLUNK_NAME = "[Splunk attack_data](https://github.com/splunk/attack_data), CloudTrail"
@@ -353,6 +418,11 @@ def report(engine_data: Path, held_back: bool) -> str:
                      measure_beacons(made_up, made_up_key(made_up), (None,))[0]))
         numbers, missed, extra = measure_cloudtrail(cloud[part], keys["03_cloudtrail_priv_esc"][part])
         rows.append(("03_cloudtrail_priv_esc.kql", SPLUNK_NAME, "real", part, numbers))
+        agents, answers = made_up_agents(AGENT_SEEDS[part])[0], keys["05_agent_rare_allowed_calls"][f"made up, {part}"]
+        rows.append(("05_agent_rare_allowed_calls.sql", "Two AI agents at work for 376 tasks, 8 of them with an injected call", "**made up**", part,
+                     measure_agents(agents, answers, (None,))[0]))
+        last = max(n for n, row in enumerate(Lake(agents).hunt("05_agent_rare_allowed_calls"), start=1) if [row["agent"], row["kind"], row["value"]] in answers)
+        notes.append(f"- Hunt 05, {part}: every injected call it found is in its first {last} rows.")
         notes.append(f"- Hunt 03, {part}: calls in the key it missed: {', '.join(f'`{e}`' for e in missed) or 'none'}. "
                      f"Rows not in the key: {', '.join(f'`{e}` ({n})' for e, n in sorted(extra.items())) or 'none'}.")
     ssh = Lake((engine_data / "OpenSSH_2k.log").read_text(encoding="utf-8").splitlines())
@@ -364,7 +434,8 @@ def report(engine_data: Path, held_back: bool) -> str:
     sweeps = [("Hunt 01, most launches of a pair, EVTX-ATTACK-SAMPLES", measure_launches(samples, keys["01_rare_processes"]["EVTX-ATTACK-SAMPLES"])),
               ("Hunt 01, most launches of a pair, OTRF tuning captures", measure_launches(lab["tuning"], keys["01_rare_processes"]["OTRF, tuning"])),
               ("Hunt 02, limit on `jitter_ratio`, OTRF tuning captures", measure_beacons(lab["tuning"], keys["02_c2_beaconing"]["OTRF, tuning"])),
-              ("Hunt 02, limit on `jitter_ratio`, made-up tuning data", measure_beacons(m := made_up_connections(1), made_up_key(m)))]
+              ("Hunt 02, limit on `jitter_ratio`, made-up tuning data", measure_beacons(m := made_up_connections(1), made_up_key(m))),
+              ("Hunt 05, most runs of a tool or resource, made-up tuning data", measure_agents(*made_up_agents(AGENT_SEEDS["tuning"])))]
     out = ["# How the hunts were tuned", "",
            "Written by `python benchmarks/tune_hunts.py run`. The answer keys, and how each was made, are in",
            "[`benchmarks/answer_keys/`](../benchmarks/answer_keys/).", "",
@@ -391,6 +462,8 @@ def report(engine_data: Path, held_back: bool) -> str:
                "  changed here, because the result would no longer be independent: it needs new captures to test on.",
                "- The folder `update_cloudtrail` also holds `StopLogging` and `DeleteTrail` calls. They are attacks, but its key doesn't list them."] if held_back else []),
             "- Regular but harmless services look like beacons. Hunt 02 returns all 3 of the made-up ones.",
+            "- Hunt 05 was only measured on made-up agents, whose injected calls all come in tasks with one other resource. That is why they are near",
+            "  the top. An injected call in a task that sorts a whole queue would be far down the list.",
             "- Parts of the EVTX-ATTACK-SAMPLES and OpenSSH results had been seen before their keys were written."]
     return "\n".join(out) + "\n"
 

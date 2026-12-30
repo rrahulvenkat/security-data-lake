@@ -6,13 +6,17 @@ from pathlib import Path
 import duckdb
 from security_lake.config import LAKE_EVENTS_DIR
 from security_lake.kql import kql_to_sql
+from security_lake.sink import EVENT_SCHEMA
 
 class ThreatHunter:
     def __init__(self, parquet_glob: str = "data_lake/events/**/*.parquet") -> None:
         self.con = duckdb.connect(":memory:")
+        # The empty table adds, as NULL, any column that is newer than every file in the lake
+        self.con.register("all_columns", EVENT_SCHEMA.empty_table())
         self.con.execute(f"""
             CREATE VIEW security_events AS
-            SELECT * FROM read_parquet('{parquet_glob}', union_by_name=True, hive_partitioning=True);
+            SELECT * FROM read_parquet('{parquet_glob}', union_by_name=True, hive_partitioning=True)
+            UNION ALL BY NAME SELECT * FROM all_columns;
         """)
 
     def run_sql(self, sql: str):

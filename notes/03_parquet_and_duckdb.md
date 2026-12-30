@@ -16,6 +16,14 @@
 2. **Dictionary & Run-Length Compression:** Strings like `"svchost.exe"` or `"windows"` repeat thousands of times back-to-back, so they compress well. In the README benchmark, the lake is 86% smaller than JSONL.
 3. **Hive Partitioning (`source=windows/date=2026-12-29/`):** Organizing Parquet files into folder partitions allows DuckDB (`hive_partitioning=True`) to skip entire directories when filtering by `WHERE source = 'windows' AND date = '2026-12-29'`.
 
+## Adding a Column Later
+
+AI agent events needed three new columns: `session_id`, `resource_id` and `decision`. Parquet files never change, so files from before then don't have them.
+
+- **Some files have the column:** `union_by_name=True` fills it with NULL for the others.
+- **No file has it yet:** a hunt that names the column fails. So `hunt.py` adds an empty table with every column to the view.
+- **Merging:** `compact.py` fills in the missing columns too, because Arrow refuses to join tables with different ones.
+
 ## Merging Small Files
 
 The worker writes a file every few seconds, so a busy day ends up as thousands of small ones, and each has to be opened by every hunt. `python -m security_lake.compact` merges them into one `merged.parquet` per source and day.

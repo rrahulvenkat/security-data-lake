@@ -95,7 +95,7 @@
       "techniqueID": "T1098",
       "score": 4,
       "color": "#41ab5d",
-      "comment": "rule aws_update_login_profile.yml\nrule cloud-sensitive-action (log-detection-engine, detection_engine/correlation.py)\nrule new-admin (log-detection-engine, detection_engine/windows.py)\ncaught in real data by new-admin: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md",
+      "comment": "rule aws_update_login_profile.yml\nrule cloud-sensitive-action (log-detection-engine, detection_engine/correlation.py)\nrule new-admin (log-detection-engine, detection_engine/windows.py)\ncaught in real data by new-admin: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md",
       "enabled": true
     },
     {
@@ -123,7 +123,7 @@
       "techniqueID": "T1110",
       "score": 4,
       "color": "#41ab5d",
-      "comment": "rule brute-force (log-detection-engine, detection_engine/rules.py)\nhunt 04_ssh_brute_force.sql\ncaught in real data by brute-force: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/REAL_DATA.md",
+      "comment": "rule brute-force (log-detection-engine, detection_engine/rules.py)\nhunt 04_ssh_brute_force.sql\ncaught in real data by brute-force: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/REAL_DATA.md",
       "enabled": true
     },
     {
@@ -158,7 +158,14 @@
       "techniqueID": "T1543.003",
       "score": 4,
       "color": "#41ab5d",
-      "comment": "rule suspicious-service (log-detection-engine, detection_engine/windows.py)\ncaught in real data by suspicious-service: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md",
+      "comment": "rule suspicious-service (log-detection-engine, detection_engine/windows.py)\ncaught in real data by suspicious-service: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1550.001",
+      "score": 2,
+      "color": "#6baed6",
+      "comment": "rule agent-mandate-failure (log-detection-engine, detection_engine/agent.py)",
       "enabled": true
     },
     {
@@ -200,7 +207,14 @@
       "techniqueID": "T1685.005",
       "score": 4,
       "color": "#41ab5d",
-      "comment": "rule log-cleared (log-detection-engine, detection_engine/windows.py)\ncaught in real data by log-cleared: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.3.0/results/WINDOWS_SAMPLES.md",
+      "comment": "rule log-cleared (log-detection-engine, detection_engine/windows.py)\ncaught in real data by log-cleared: https://github.com/rrahulvenkat/log-detection-engine/blob/v0.4.0/results/WINDOWS_SAMPLES.md",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1698",
+      "score": 4,
+      "color": "#41ab5d",
+      "comment": "rule agent-out-of-scope (log-detection-engine, detection_engine/agent.py)\nrule agent-rejected-escalation (log-detection-engine, detection_engine/agent.py)\nrule agent-repeated-denials (log-detection-engine, detection_engine/agent.py)\nhunt 05_agent_rare_allowed_calls.sql\ncaught in real data by agent-out-of-scope: https://github.com/rrahulvenkat/agent-guard/blob/main/docs/llm-demo-output.txt",
       "enabled": true
     }
   ],

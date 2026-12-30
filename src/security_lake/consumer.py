@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import redis
+from detection_engine.agent import agent_rules
 from detection_engine.correlation import MORE_TECHNIQUES, find_duplicates, technique_of
 from detection_engine.events import LogEvent
 from detection_engine.parsers import detect_parser
@@ -33,7 +34,7 @@ def ensure_consumer_group(client: redis.Redis) -> None:
 
 def build_rules() -> list[Rule]:
     """The engine's Python rules, plus the Sigma rules in SIGMA_RULES_DIR."""
-    return rules_with_web() + windows_rules() + load_rules([SIGMA_RULES_DIR])
+    return rules_with_web() + windows_rules() + agent_rules() + load_rules([SIGMA_RULES_DIR])
 
 def detect(raw_line: str, rules: list[Rule]) -> tuple[LogEvent, list[Alert]]:
     """Parses one log line and runs every rule on it. Raises an error if the line can't be read."""

@@ -7,6 +7,7 @@ import re
 import pytest
 import yaml
 from conftest import ROOT
+from detection_engine.agent import agent_rules
 from detection_engine.web import rules_with_web
 from detection_engine.windows import windows_rules
 
@@ -81,7 +82,7 @@ def test_wrong_validated_entry_is_reported(folders, tmp_path, change):
 def test_project_layer(monkeypatch):
     """The committed layer is what the rules and hunts give now, and names only rules that the worker loads."""
     monkeypatch.chdir(ROOT)
-    python_rules = rules_with_web() + windows_rules()
+    python_rules = rules_with_web() + windows_rules() + agent_rules()
     layer, problems = build_layer(ROOT / "rules" / "sigma", HUNTS_DIR, python_rules, yaml.safe_load(VALIDATED.read_text(encoding="utf-8")))
     assert not problems
     assert layer == json.loads(LAYER.read_text(encoding="utf-8")), "run python -m security_lake.coverage"
@@ -89,6 +90,7 @@ def test_project_layer(monkeypatch):
     found = scores(layer)
     assert "T1046" not in found  # The engine's port-scan rule isn't loaded here
     assert found["T1685.002"] == 4
+    assert found["T1698"] == 4 and found["T1550.001"] == 2  # The rules on AI agents
     assert hunt_techniques(HUNTS_DIR / "03_cloudtrail_priv_esc.kql") <= set(found)
     named = {name.removeprefix("sigma:").removesuffix(".yml") for t in layer["techniques"] for name in re.findall(r"^rule (\S+)", t["comment"], re.M)}
     assert named <= {rule.name.removeprefix("sigma:") for rule in build_rules()}

@@ -44,6 +44,19 @@ def test_merges_each_day(lake):
         ["2026-11-01", 12], ["2026-11-02", 12]]
     assert compact(lake) == 0
 
+def test_files_from_before_a_column_was_added(lake):
+    """The lake got columns for AI agents later. Files without them must still merge, and the new values must survive."""
+    for file in lake.rglob("*.parquet"):
+        pq.write_table(pq.read_table(file, partitioning=None).drop(["session_id", "resource_id", "decision"]), file)
+    sink = ParquetLakeSink(lake)
+    sink.add(LogEvent(datetime(2026, 11, 1, tzinfo=timezone.utc), "sshd", "login", raw="new", detail={"session_id": "s1"}))
+    sink.flush(batch_id="9-0")
+    before = stored(lake)
+    compact(lake)
+    assert names(lake) == ["merged.parquet"] * 2 and stored(lake) == before
+    assert ThreatHunter(f"{lake}/**/*.parquet").run_sql(
+        "SELECT raw, session_id FROM security_events WHERE session_id IS NOT NULL").values.tolist() == [["new", "s1"]]
+
 def test_adds_later_files(lake):
     compact(lake)
     write(lake, 9, days=(1, 3))

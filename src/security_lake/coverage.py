@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
+from detection_engine.agent import agent_rules
 from detection_engine.correlation import ATTACK, CLOUD_LOGS_DISABLED, MORE_TECHNIQUES
 from detection_engine.rules import Rule
 from detection_engine.sigma_rules import load_rules
@@ -110,7 +111,7 @@ def build_layer(sigma_dir: Path, hunts_dir: Path, python_rules: Iterable[Rule] =
 
 def main() -> None:
     validated = yaml.safe_load(VALIDATED.read_text(encoding="utf-8")) or []
-    layer, problems = build_layer(SIGMA_RULES_DIR, HUNTS_DIR, rules_with_web() + windows_rules(), validated)
+    layer, problems = build_layer(SIGMA_RULES_DIR, HUNTS_DIR, rules_with_web() + windows_rules() + agent_rules(), validated)
     LAYER.parent.mkdir(exist_ok=True)
     LAYER.write_text(json.dumps(layer, indent=2) + "\n", encoding="utf-8")
     for problem in problems:

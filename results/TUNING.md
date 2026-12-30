@@ -19,8 +19,12 @@ Written by `python benchmarks/tune_hunts.py run`. The answer keys, and how each 
 | `03_cloudtrail_priv_esc.kql` | [Splunk attack_data](https://github.com/splunk/attack_data), CloudTrail | real | tuning | 34,934 | 25 | 24 | see below |
 | `03_cloudtrail_priv_esc.kql` | [Splunk attack_data](https://github.com/splunk/attack_data), CloudTrail | real | held back | 854 | 15 | 4 | see below |
 | `04_ssh_brute_force.sql` | [Loghub OpenSSH](https://github.com/logpai/loghub/tree/master/OpenSSH) | real | tuning | 2,000 | 12 | 11 | 11 of 11 |
+| `05_agent_rare_allowed_calls.sql` | Two AI agents at work for 376 tasks, 8 of them with an injected call | **made up** | tuning | 783 | 228 | 8 | 8 of 8 |
+| `05_agent_rare_allowed_calls.sql` | Two AI agents at work for 376 tasks, 8 of them with an injected call | **made up** | held back | 797 | 230 | 8 | 8 of 8 |
 
+- Hunt 05, tuning: every injected call it found is in its first 28 rows.
 - Hunt 03, tuning: calls in the key it missed: none. Rows not in the key: `PutBucketPolicy` (1).
+- Hunt 05, held back: every injected call it found is in its first 27 rows.
 - Hunt 03, held back: calls in the key it missed: `DeleteLogGroup`, `PutBucketLifecycle`. Rows not in the key: `CreateTrail` (1), `DeleteTrail` (2), `GetKeyPolicy` (4), `PutBucketPolicy` (1), `PutKeyPolicy` (1), `StartLogging` (1), `StopLogging` (1).
 
 ## Changes made
@@ -31,6 +35,7 @@ Written by `python benchmarks/tune_hunts.py run`. The answer keys, and how each 
 | `02_c2_beaconing.sql` | Limit on `jitter_ratio` set to 0.2. Sysmon and firewall records timed separately. This computer and two Azure platform addresses left out. Before (0.1, without the other two changes): 18 rows, 2 true, on the OTRF tuning data |
 | `03_cloudtrail_priv_esc.kql` | `LoginProfile` added, `PasswordPolicy` left out. Before: 29 rows, 23 true, and `CreateLoginProfile` missed |
 | `04_ssh_brute_force.sql` | None. The one extra address made 5 failed logins over 3 hours. The key wants them within a minute, but a hunt should show slow guessing too |
+| `05_agent_rare_allowed_calls.sql` | The first resource of a run left out, and runs with few resources listed first. Before: 496 rows for the same 8 calls, on the tuning data, because most tickets are handled only once |
 
 ## Thresholds tried
 
@@ -82,6 +87,15 @@ Written by `python benchmarks/tune_hunts.py run`. The answer keys, and how each 
 | 0.3 | 26 | 23 of 24 |
 | 0.5 | 27 | 24 of 24 |
 
+**Hunt 05, most runs of a tool or resource, made-up tuning data**
+
+| Limit | Rows returned | Found of the key |
+| ---: | ---: | ---: |
+| 1 | 217 | 8 of 8 |
+| 2 | 228 | 8 of 8 |
+| 3 | 230 | 8 of 8 |
+| 5 | 230 | 8 of 8 |
+
 ## Limits of these results
 
 - A row of hunt 01 that isn't in the key is not always harmless. The key only lists programs that a file is named after, and these
@@ -93,4 +107,6 @@ Written by `python benchmarks/tune_hunts.py run`. The answer keys, and how each 
   changed here, because the result would no longer be independent: it needs new captures to test on.
 - The folder `update_cloudtrail` also holds `StopLogging` and `DeleteTrail` calls. They are attacks, but its key doesn't list them.
 - Regular but harmless services look like beacons. Hunt 02 returns all 3 of the made-up ones.
+- Hunt 05 was only measured on made-up agents, whose injected calls all come in tasks with one other resource. That is why they are near
+  the top. An injected call in a task that sorts a whole queue would be far down the list.
 - Parts of the EVTX-ATTACK-SAMPLES and OpenSSH results had been seen before their keys were written.

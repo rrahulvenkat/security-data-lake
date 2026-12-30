@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 from detection_engine.events import LogEvent
 
 # Fields the hunts query. Every file has these columns, with NULL where a log source has no such field.
-DETAIL_COLUMNS = ("process", "parent", "command_line", "dest_ip", "event")
+DETAIL_COLUMNS = ("process", "parent", "command_line", "dest_ip", "event", "session_id", "resource_id", "decision")
 EVENT_SCHEMA = pa.schema([(name, pa.string()) for name in (
     "timestamp", "source", "action", "outcome", "host", "user", "src_ip", *DETAIL_COLUMNS, "detail", "raw",
 )])

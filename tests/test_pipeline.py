@@ -63,7 +63,7 @@ def test_lake_layout(run):
 def test_hunt_report(run, tmp_path, lines):
     run(lines).generate_hunt_report(ROOT / "hunts", tmp_path / "report.md")
     report = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert report.count("## Hunt:") == 4
+    assert report.count("## Hunt:") == len(list((ROOT / "hunts").iterdir()))
     assert ("mallory" in report) == (lines is LINES)
 
 @pytest.mark.filterwarnings("ignore:.*found in sys.modules")

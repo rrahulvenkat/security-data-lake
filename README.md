@@ -2,12 +2,12 @@
 
 A streaming security telemetry pipeline and threat-hunting data lakehouse built in Python.
 
-It ingests heterogeneous logs through Redis Streams, runs real-time detections via `log-detection-engine` (Python + pySigma), flushes normalized events into Hive-partitioned Apache Parquet files, and enables SQL and KQL threat hunting via DuckDB, where a hunt over 39,364 events takes 7 to 110 ms depending on how many files hold them ([benchmarks](#benchmarks)).
+It ingests heterogeneous logs through Redis Streams, runs real-time detections via `log-detection-engine` (Python + pySigma), flushes normalized events into Hive-partitioned Apache Parquet files, and enables SQL and KQL threat hunting via DuckDB, where a hunt over 39,364 events takes 5 to 70 ms depending on how many files hold them ([benchmarks](#benchmarks)).
 
 ## Architecture
 
 ```text
-[Raw Logs: Windows EVTX / Sysmon / CloudTrail / SSH / Web]
+[Raw Logs: Windows EVTX / Sysmon / CloudTrail / SSH / Web / AI agents]
                              │
                              ▼
                ┌───────────────────────────┐
@@ -30,7 +30,7 @@ It ingests heterogeneous logs through Redis Streams, runs real-time detections v
 
 - [x] **Milestone 1 — Streaming Ingestion & Worker:** Dockerized Redis Stack + `producer.py` & `consumer.py` with consumer groups, `XACK`, DLQ routing, protection against sending a file twice, and real-time `log-detection-engine` evaluation.
 - [x] **Milestone 2 — Partitioned Parquet Lakehouse:** Micro-batch `ParquetLakeSink` writing every readable event to Snappy-compressed, Hive-partitioned `.parquet` files + `compact.py` to merge small ones.
-- [x] **Milestone 3 — SQL & KQL Threat Hunting:** DuckDB query runner (`hunt.py`) + lightweight KQL-to-SQL transpiler (`kql.py`) + four hunts + Markdown hunt reporting.
+- [x] **Milestone 3 — SQL & KQL Threat Hunting:** DuckDB query runner (`hunt.py`) + lightweight KQL-to-SQL transpiler (`kql.py`) + five hunts + Markdown hunt reporting.
 - [x] **Milestone 4 — Benchmarks & CI/CD:** Storage/latency benchmarks (`benchmarks/measure_lake.py`) on EVTX/SSH logs + GitHub Actions integration pipeline with a Redis service container.
 
 ## Quickstart
@@ -73,6 +73,7 @@ Alerts are printed by the worker and kept in the `security:alerts` stream, which
 | [`02_c2_beaconing.sql`](hunts/02_c2_beaconing.sql) | Connections between two addresses at regular intervals, whether seconds or hours apart | T1071, T1573 |
 | [`03_cloudtrail_priv_esc.kql`](hunts/03_cloudtrail_priv_esc.kql) | AWS calls that touch policies, access keys, console passwords or logging | T1098.001, T1098.003, T1685.002 |
 | [`04_ssh_brute_force.sql`](hunts/04_ssh_brute_force.sql) | Addresses with five or more failed SSH logins, and whether they then got in | T1110, T1078 |
+| [`05_agent_rare_allowed_calls.sql`](hunts/05_agent_rare_allowed_calls.sql) | Tools and resources an AI agent was allowed to use but rarely does | T1698 |
 
 On the `Execution` folder of EVTX-ATTACK-SAMPLES and the OpenSSH log from the benchmarks below (2,541 events):
 
@@ -90,7 +91,9 @@ The hunts were tuned on public attack data, then run once on data that was held 
 | Beaconing | OTRF Security-Datasets | 1 of 3 known beacons | 3 |
 | CloudTrail | Splunk attack_data | 4 rows match the answer key; 2 kinds of call missed | 15 |
 
-SSH brute force has no held-back result: on the OpenSSH log it was tuned on, it found all 11 known attackers, and one slower address. [`results/TUNING.md`](results/TUNING.md) has every threshold tried, what changed, and the limits of these numbers. The answer keys in [`benchmarks/answer_keys/`](benchmarks/answer_keys/) were written before the script ran the hunts.
+SSH brute force has no held-back result: on the OpenSSH log it was tuned on, it found all 11 known attackers, and one slower address. [`results/TUNING.md`](results/TUNING.md) has every threshold tried, what changed, and the limits of these numbers. **Rare agent calls** was only measured on made-up agents, because few real sessions exist: it found all 8 injected calls in the held-back part, among 230 rows, with all 8 in the first 27.
+
+The answer keys in [`benchmarks/answer_keys/`](benchmarks/answer_keys/) were written before the script ran the hunts.
 
 ```bash
 python benchmarks/tune_hunts.py download                                  # About 110 MB, into data/tuning/
@@ -99,18 +102,37 @@ python benchmarks/tune_hunts.py run path/to/engine-data --held-back       # Writ
 
 `path/to/engine-data` is a folder with `evtx-samples/` and `OpenSSH_2k.log`, the two data sets of the benchmarks below.
 
+## AI Agents
+
+[AgentGuard](https://github.com/rrahulvenkat/agent-guard) checks every tool call of an AI agent against what its task may do, and logs each decision. Send that log like any other:
+
+```bash
+python -m security_lake.producer path/to/agent-guard/logs/agent_audit.jsonl
+```
+
+| Alert | Severity | Fires when |
+| --- | --- | --- |
+| `agent-repeated-denials` | High | An agent is denied twice in one session within an hour |
+| `agent-mandate-failure` | High | Its permission for the task is missing, invalid, revoked or another agent's |
+| `agent-rejected-escalation` | Medium | A person refuses to approve an action it asked for |
+| `agent-out-of-scope` | Low | It asks for something its task was never given |
+
+In [AgentGuard's runs with real AI models](https://github.com/rrahulvenkat/agent-guard/blob/main/docs/llm-demo-output.txt), one model followed instructions hidden in a ticket and asked for a payroll ticket. AgentGuard blocked it, and `agent-out-of-scope` reports it. The rule was written after seeing that log, so this isn't an independent test.
+
+An injected request that the task *does* allow raises no alert. Hunt 05 looks for those.
+
 ## ATT&CK Coverage
 
-The rules and hunts look for 27 ATT&CK techniques. **That means a detection exists, not that every variant of the technique is caught.**
+The rules and hunts look for 29 ATT&CK techniques. **That means a detection exists, not that every variant of the technique is caught.**
 
 [![ATT&CK Navigator showing the techniques covered](docs/attack_coverage.png)](docs/attack_coverage.png)
 
 | Colour | Score | Techniques |
 | --- | --- | ---: |
 | Light blue | 1: hunt only | 3 |
-| Blue | 2: real-time rule only | 13 |
+| Blue | 2: real-time rule only | 14 |
 | Dark blue | 3: rule and hunt | 1 |
-| Green | 4: caught in real data, with the evidence listed in [`coverage_validated.yml`](coverage_validated.yml) | 10 |
+| Green | 4: caught in real data, with the evidence listed in [`coverage_validated.yml`](coverage_validated.yml) | 11 |
 
 ```bash
 python -m security_lake.coverage   # Rebuilds results/attack_coverage_layer.json from the rules and hunts
@@ -133,10 +155,10 @@ Measured on the [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK
 
 | Format                                 | Files | Size      | Process-Stacking Hunt (median of 30) |
 | -------------------------------------- | ----: | --------: | -----------------------------------: |
-| JSONL                                  |     1 | 68,062 KB |                              24.9 ms |
-| Parquet lake, as the worker writes it  |   355 |  9,670 KB |                             105.5 ms |
-| Parquet lake, after `compact`          |   212 |  8,137 KB |                              74.5 ms |
-| Same rows, one Parquet file per source |     2 |  5,723 KB |                               6.9 ms |
+| JSONL                                  |     1 | 70,330 KB |                              24.2 ms |
+| Parquet lake, as the worker writes it  |   355 |  9,883 KB |                              70.4 ms |
+| Parquet lake, after `compact`          |   212 |  8,264 KB |                              50.3 ms |
+| Same rows, one Parquet file per source |     2 |  5,720 KB |                               5.3 ms |
 
 The lake is 86% smaller than JSONL, but the hunt is slower on it, because opening many small files costs more than reading them. Merging helps only a little here: these samples come from 212 different days and sources, and `compact` keeps one file for each.
 
@@ -144,16 +166,16 @@ A real lake has many files per day instead. With all events given the same date 
 
 | Format, all events on one day         | Files | Size      | Process-Stacking Hunt (median of 30) |
 | ------------------------------------- | ----: | --------: | -----------------------------------: |
-| JSONL                                 |     1 | 68,062 KB |                              27.8 ms |
-| Parquet lake, as the worker writes it |    79 |  6,584 KB |                              24.0 ms |
-| Parquet lake, after `compact`         |     2 |  5,924 KB |                               6.7 ms |
+| JSONL                                 |     1 | 70,330 KB |                              56.1 ms |
+| Parquet lake, as the worker writes it |    79 |  6,633 KB |                              26.2 ms |
+| Parquet lake, after `compact`         |     2 |  5,925 KB |                               7.7 ms |
 
 ```bash
 python benchmarks/measure_lake.py path/to/evtx-samples path/to/OpenSSH_2k.log             # First table
 python benchmarks/measure_lake.py path/to/evtx-samples path/to/OpenSSH_2k.log --one-day   # Second table
 ```
 
-The first run converts the `.evtx` files, which takes about two minutes. Later runs take seconds. Timings vary between runs: in three runs of the one-day test, merging made the hunt 2.8 to 3.6 times as fast, and JSONL took 24 to 34 ms. The tables show the last run. The lake's sizes stay the same.
+The first run converts the `.evtx` files, which takes about two minutes. Later runs take seconds. Timings vary between runs: in three runs of the one-day test, merging made the hunt 2.5 to 3.4 times as fast, and JSONL took 25 to 59 ms. The tables show the last run. The lake's sizes stay the same.
 
 ## Tests
 
@@ -162,7 +184,7 @@ pytest                                                  # Redis in memory
 TEST_REDIS_URL=redis://localhost:6379/15 pytest         # Also runs the real programs against the Redis from step 1
 ```
 
-Every Sigma rule has an attack log and a harmless log in [`tests/replay/`](tests/replay/). The tests send each through the producer, the worker and the lake, and check that the stream raises the same alerts as `log-detection-engine` finds in the file. The harmless ones must raise none.
+Every Sigma rule and every rule on AI agents has an attack log and a harmless log in [`tests/replay/`](tests/replay/). The tests send each through the producer, the worker and the lake, and check that the stream raises the same alerts as `log-detection-engine` finds in the file. The harmless ones must raise none.
 
 GitHub Actions runs all of them on every push, on Python 3.10 and 3.13.
 
@@ -175,6 +197,7 @@ GitHub Actions runs all of them on every push, on Python 3.10 and 3.13.
 - **Alerts can repeat.** A worker that restarts after a crash sends its last batch's alerts again.
 - **Beaconing misses beacons with gaps.** One skipped check-in among a few regular ones is enough to hide a beacon. Harmless services that call home regularly are returned too.
 - **CloudTrail misses some ways to lose logs**, such as `DeleteLogGroup` and `PutBucketLifecycle`.
+- **Agent alerts depend on AgentGuard's log.** Only calls that go through it are seen. `agent-out-of-scope` also fires when a model mistypes a ticket number.
 
 ## Related Projects
 

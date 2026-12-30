@@ -22,6 +22,11 @@ from security_lake.sink import BATCHES_KEY, EVENT_SCHEMA, MERGED_NAME, merged_ba
 
 ROW_GROUP_SIZE = 100_000  # Events held in memory at a time
 
+def with_all_columns(batch: pa.RecordBatch) -> pa.RecordBatch:
+    """Adds the columns that the lake didn't have yet when this file was written, as NULL."""
+    empty = pa.nulls(len(batch), pa.string())
+    return pa.RecordBatch.from_arrays([batch[name] if name in batch.schema.names else empty for name in EVENT_SCHEMA.names], schema=EVENT_SCHEMA)
+
 def row_groups(files: list[Path]) -> Iterator[pa.Table]:
     """Yields all rows of these files in large groups, because small ones compress badly and are slow to read."""
     waiting: list[pa.RecordBatch] = []
@@ -29,7 +34,7 @@ def row_groups(files: list[Path]) -> Iterator[pa.Table]:
     for file in files:
         with pq.ParquetFile(file) as parquet:
             for batch in parquet.iter_batches(batch_size=10_000):
-                waiting.append(batch.replace_schema_metadata(None))
+                waiting.append(with_all_columns(batch))
                 rows += len(batch)
                 if rows >= ROW_GROUP_SIZE:
                     yield pa.Table.from_batches(waiting)
