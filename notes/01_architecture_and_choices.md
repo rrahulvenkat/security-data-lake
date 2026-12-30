@@ -15,7 +15,7 @@ Instead of deploying a heavy Java/JVM stack (Kafka + Elasticsearch) that demands
 | Layer                   | Choice                 | Production Equivalent          | Why Chosen Here                                                                                                  |
 | ----------------------- | ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | Streaming Queue         | Redis Streams          | Apache Kafka / AWS Kinesis     | Gives real consumer groups, `XACK` reliability, and Dead-Letter Queues in a single lightweight Docker container. |
-| Lakehouse Storage       | Apache Parquet         | Snowflake / S3 Security Lake   | Columnar compression (86% smaller than JSONL in the README benchmark) + Hive partitioning (`source=.../date=...`).                    |
+| Lakehouse Storage       | Apache Parquet         | Snowflake / S3 Security Lake   | Columnar compression (86% smaller than JSONL in the README benchmark) + Hive partitioning (`source=.../date=...`). |
 | Analytical Query Engine | DuckDB                 | Snowflake / Athena / Sentinel  | Embedded vectorized SQL engine that queries Parquet files directly in milliseconds with zero server setup.       |
 | Real-Time Rules         | `log-detection-engine` | Flink / Sigma Streaming Engine | Reuses existing parsers, 14 stateful Python rules, 13 Sigma rules (pySigma), and alert deduplication.            |
 
@@ -23,3 +23,5 @@ Instead of deploying a heavy Java/JVM stack (Kafka + Elasticsearch) that demands
 
 - **Hot Path (Real-Time Detection):** Producer -> Redis Streams -> Consumer -> `log-detection-engine` -> Immediate Alerts
 - **Cold/Warm Path (Proactive Threat Hunting):** Consumer -> Micro-Batch Sink -> Partitioned Parquet -> DuckDB (SQL & KQL)
+
+The hot path only looks at events the engine's rules can use. The cold path stores every readable event, because a hunt often needs what no rule looked at: in the README benchmark, that is 39,364 events instead of 2,202.
